@@ -7,23 +7,30 @@ from datetime import datetime, timezone
 from time import perf_counter
 from uuid import uuid4
 
+import httpx
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from .config import Settings
 from .database import check_database, initialize_database
+from .target_store import TargetStore
+from .targets import TargetProbe, router as target_router
 
 logger = logging.getLogger("promptshield")
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, target_transport=None) -> FastAPI:
     config = settings or Settings()
     logging.basicConfig(
         level=config.log_level,
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
     logger.setLevel(config.log_level)
+    # Outbound diagnostics must never include credentials or remote response content.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -33,7 +40,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             logger.exception("SQLite initialization failed; application startup aborted")
             raise
         logger.info("PromptShield AI started environment=%s sqlite=initialized", config.environment)
-        yield
+        app.state.targets = TargetStore(config.database_path)
+        async with httpx.AsyncClient(
+            trust_env=False, follow_redirects=False, transport=target_transport,
+            timeout=config.target_connection_timeout_seconds,
+            limits=httpx.Limits(max_connections=4, max_keepalive_connections=4),
+        ) as client:
+            app.state.target_probe = TargetProbe(config, client)
+            yield
         logger.info("PromptShield AI stopped")
 
     app = FastAPI(title="PromptShield AI", version="0.1.0", lifespan=lifespan)
@@ -50,9 +64,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             logger.exception("Unhandled request error request_id=%s", request_id)
             response = JSONResponse(status_code=500, content={"detail": "Internal server error"})
         response.headers["X-Request-ID"] = request_id
+        response.headers["Cache-Control"] = "no-store"
         logger.info(
             "request_id=%s method=%s path=%s status=%s duration_ms=%.1f",
-            request_id, request.method, request.url.path,
+            request_id, request.method, getattr(request.scope.get("route"), "path", "unmatched"),
             response.status_code, (perf_counter() - started) * 1000,
         )
         return response
@@ -61,10 +76,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=config.cors_origins,
         allow_credentials=False,
-        allow_methods=["GET"],
+        allow_methods=["GET", "POST", "PUT"],
         allow_headers=["Accept", "Content-Type"],
         expose_headers=["X-Request-ID"],
     )
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request, error):
+        # Do not echo rejected fields such as accidentally submitted passwords.
+        return JSONResponse(status_code=422, content={
+            "detail": "Invalid request. Check the endpoint, capabilities, model settings and credential reference."
+        })
+
+    app.include_router(target_router)
 
     @app.get("/api/health", tags=["Health"])
     def health():

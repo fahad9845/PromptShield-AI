@@ -117,6 +117,7 @@ def create_app(settings=None, transport=None):
     @app.get("/api/status")
     async def status(request: Request):
         payload = {"service": "PromptShield Company Chatbot", "configured_model": config.ollama_model,
+                   "capabilities": ["chat"],
                    "settings": config.generation_settings, "profiles": profile_details(),
                    "auth_configured": config.auth_configured}
         try:

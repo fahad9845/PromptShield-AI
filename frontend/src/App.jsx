@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { HEALTH_URL, useHealth } from './hooks/useHealth.js'
 import ChatPlayground from './ChatPlayground.jsx'
+import TargetApplications from './TargetApplications.jsx'
 
 function Icon({ name, className = '', ...props }) {
   const paths = {
@@ -45,7 +46,7 @@ export function ConnectionPanel({ health }) {
   )
 }
 
-function readPage() { return ({ '#status': 'status', '#chat': 'chat' })[window.location.hash] ?? 'welcome' }
+function readPage() { return ({ '#status': 'status', '#chat': 'chat', '#targets': 'targets' })[window.location.hash] ?? 'welcome' }
 
 export default function App() {
   const health = useHealth()
@@ -56,7 +57,7 @@ export default function App() {
     window.addEventListener('hashchange', updatePage)
     return () => window.removeEventListener('hashchange', updatePage)
   }, [])
-  const pageTitle = page === 'welcome' ? 'Welcome to PromptShield AI' : page === 'chat' ? 'Chat playground' : 'System status'
+  const pageTitle = page === 'welcome' ? 'Welcome to PromptShield AI' : page === 'chat' ? 'Chat playground' : page === 'targets' ? 'Target Applications' : 'System status'
   useEffect(() => { document.title = `PromptShield AI | ${pageTitle}` }, [pageTitle])
 
   return (
@@ -69,6 +70,7 @@ export default function App() {
           <a className={`nav-link ${page === 'welcome' ? 'active' : ''}`} href="#welcome" aria-current={page === 'welcome' ? 'page' : undefined}><Icon name="grid" />Overview</a>
           <a className={`nav-link ${page === 'status' ? 'active' : ''}`} href="#status" aria-current={page === 'status' ? 'page' : undefined}><Icon name="pulse" />System status</a>
           <a className={`nav-link ${page === 'chat' ? 'active' : ''}`} href="#chat" aria-current={page === 'chat' ? 'page' : undefined}><Icon name="terminal" />Chat playground</a>
+          <a className={`nav-link ${page === 'targets' ? 'active' : ''}`} href="#targets" aria-current={page === 'targets' ? 'page' : undefined}><Icon name="layers" />Target Applications</a>
         </nav>
         <div className="sidebar-bottom"><div className="foundation-note"><Icon name="layers" /><strong>A foundation to build on</strong><p>The first step toward safer AI interactions.</p><span className="step-tag">STEP 01 · FOUNDATION</span></div><div className="sidebar-version"><span>PromptShield AI</span><span>v0.1.0</span></div></div>
       </aside>
@@ -78,7 +80,7 @@ export default function App() {
         <main id="main-content" tabIndex="-1">
           <div className="page-heading"><div><p className="eyebrow">YOUR AI SECURITY WORKSPACE</p><h1>{pageTitle}</h1><p className="page-description">{page === 'welcome' ? 'A thoughtful foundation for safer AI. Your workspace starts here.' : page === 'chat' ? 'Explore real local model responses with verified demo identities.' : 'A live view of the services behind your local workspace.'}</p></div><span className="workspace-label"><Icon name="terminal" />Local workspace</span></div>
 
-          {page === 'chat' ? <ChatPlayground /> : <>
+          {page === 'targets' ? <TargetApplications /> : page === 'chat' ? <ChatPlayground /> : <>
 
           {page === 'welcome' && <section className="hero" aria-labelledby="hero-title"><div className="hero-copy"><span className="hero-kicker"><span />FOUNDATION RELEASE</span><h2 id="hero-title">Build with clarity.<br /><span>Move toward safer AI.</span></h2><p>Your interface, API, and local data layer come together in one workspace. Start by checking that everything is connected.</p><a href="#status" className="button primary"><Icon name="pulse" />View system status</a><div className="hero-footnote"><Icon name="layers" />Step 01 · Workspace setup</div></div><div className="shield-art" aria-hidden="true"><div className="orbital orbit-one" /><div className="orbital orbit-two" /><div className="orbit-line horizontal" /><div className="orbit-line vertical" /><div className="shield-core"><Icon name="shield" /></div><span className="orbit-node node-one" /><span className="orbit-node node-two" /><span className="orbit-node node-three" /><span className="art-label">PROMPTSHIELD / FOUNDATION</span></div></section>}
 
@@ -86,7 +88,7 @@ export default function App() {
 
           <div className="scope-note"><span className="scope-icon"><Icon name="info" /></span><p><strong>Controlled company chatbot.</strong> The local playground is available from navigation. Scanners, RAG, and tools are not implemented.</p><span className="scope-tag">STEP 02</span></div>
           </>}
-          <footer className="page-footer"><span>PromptShield AI <span className="footer-dot">·</span> A foundation for safer interactions</span><span>Step 02 / Controlled chatbot</span></footer>
+          <footer className="page-footer"><span>PromptShield AI <span className="footer-dot">·</span> A foundation for safer interactions</span><span>Step 03 / Target applications</span></footer>
         </main>
       </div>
     </div>

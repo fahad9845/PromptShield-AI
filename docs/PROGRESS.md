@@ -121,3 +121,21 @@ were changed.
 The existing `origin` URL was preserved and its `main` branch inspected. The
 completed Step 02 files are committed and pushed together; the delivery message
 records the commit SHA, branch and verified remote result. Stop after Step 02.
+
+## Step 03 — Target applications
+
+Implemented 2026-11-30 before the subsequent Step 04 request. The existing target
+registry is a prerequisite for scan target snapshots. Added SQLite target storage,
+add/list/update APIs, a Target Applications page, environment-only credentials,
+exact loopback origin validation and read-only connection checks.
+
+Verification: **81 backend tests**, **25 frontend tests**, production build and
+Python dependency consistency passed. Tests cover endpoint bypasses, redirects,
+credential isolation, response formats, timeouts, persistence and concurrent
+configuration edits. Live checks connected to the actual sample app, rejected a
+remote endpoint, recorded disconnected after the sample app was stopped, preserved
+configuration/status across an actual foundation API restart, and recovered after
+the sample app restarted. The existing Starlette test-transport warning remains.
+
+No prompts or security tests are sent by Test Connection. This prerequisite is
+kept in a separate commit from Step 04.

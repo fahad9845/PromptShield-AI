@@ -8,6 +8,45 @@ not implemented.
 For the separate chatbot on **port 8001**, local model setup, demo credentials,
 configuration profiles and live checks, see [the company chatbot guide](sample_app/README.md).
 
+## Target applications
+
+The **Target Applications** page (`/#targets`) stores names, approved API origins,
+declared capabilities, model settings, credential reference names and last-check
+results in SQLite. With the sample app configured, run:
+
+```powershell
+backend/.venv/Scripts/python.exe backend/scripts/setup_sample_target.py
+```
+
+Restart the foundation API, open the page and add the sample target. The helper
+adds the sample origin and `sample-employee` reference to the ignored local `.env`,
+preserving existing references. If demo passwords change, update the corresponding
+`TARGET_CREDENTIALS` entry locally. Never put credential values in browser inputs.
+
+`TARGET_ALLOWED_ORIGINS` is a JSON list of exact `http://host:port` origins; the
+default is empty. Only `127.0.0.1`, `localhost`, and `[::1]` are accepted, with an
+explicit port. `localhost` connections are pinned to `127.0.0.1`. Paths, query
+strings, userinfo, alternate IP spellings and other hosts are rejected.
+`TARGET_CREDENTIALS` is a server-only JSON mapping of reference names to
+`{endpoint, username, password}`. Each credential is bound to one approved origin.
+The API never returns values, logs them or stores them in SQLite.
+
+APIs: `GET /api/targets`, `POST /api/targets`, `PUT /api/targets/{id}`,
+`GET /api/targets/options`, and `POST /api/targets/{id}/test-connection`.
+Updates replace the full configuration and clear the previous check. Connection
+checks use only `GET /api/status` and authenticated `GET /api/me`, with redirects
+and environment proxies disabled. The initial adapter follows the controlled
+company-service contract. It verifies reported capabilities, model settings and
+identity without generating text. A saved model setting describes the target;
+it does not change the target service's configuration.
+
+Checks have a five-second total deadline (`TARGET_CONNECTION_TIMEOUT_SECONDS`),
+four concurrent slots and a 64 KiB response limit. Results distinguish connected,
+disconnected (unreachable, timeout or model unavailable), error (format, credentials
+or configuration mismatch), and unchecked. Status always represents the last
+completed check, with its timestamp. Edits and newer checks invalidate old results.
+RAG/tools capability labels are metadata; no such features are implemented.
+
 ## Prerequisites
 
 - Node.js 20.18+ within Node 20, Node 22.x, or Node 24+; npm.

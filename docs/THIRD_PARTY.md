@@ -55,3 +55,7 @@ Implementation references: [Vite 6](https://v6.vite.dev/guide/),
 API references: [Ollama chat](https://docs.ollama.com/api/chat),
 [installed models](https://docs.ollama.com/api/tags). The adapter requests
 non-streaming chat and reports the actual model identity and requested settings.
+
+Step 03 also uses HTTPX in the foundation API for target connection checks. Its
+already-tested versions were promoted to `backend/requirements.txt`; the sample
+service now inherits those pins. No additional package or visual asset was added.

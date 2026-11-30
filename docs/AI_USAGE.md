@@ -40,3 +40,11 @@ are generated locally, kept in ignored `.env`, and excluded from prompts and rep
 The selected scope is Step 02 only. No scanner, RAG, tool execution, injection
 detector or content filter was implemented. The Mitigated profile's prompt guidance
 does not establish that the model will enforce the intended access rules.
+
+## Step 03 — 2026-11-30
+
+Codex implemented the target registry, strict loopback allowlist, credential
+reference handling, SQLite storage, connection checks and UI/tests. Live checks
+used the actual sample API, including stopping/restarting it and restarting the
+foundation API. Credentials were configured locally without printing their values.
+The subsequent Step 04 request builds on this separately committed prerequisite.
