@@ -56,6 +56,7 @@ class TargetView(TargetInput):
 
 
 class RemoteOptions(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     temperature: float
     num_ctx: int
     num_predict: int
@@ -63,6 +64,7 @@ class RemoteOptions(BaseModel):
 
 
 class RemoteSettings(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     stream: Literal[False]
     think: StrictBool
     keep_alive: str

@@ -12,7 +12,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:browser": "node scripts/verify-browser.mjs",
-    "test:chat-browser": "node --env-file=../.env scripts/verify-chat-browser.mjs"
+    "test:chat-browser": "node --env-file=../.env scripts/verify-chat-browser.mjs",
+    "test:scans-browser": "node scripts/verify-scans-browser.mjs"
   },
   "dependencies": {
     "react": "19.3.1",

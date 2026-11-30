@@ -48,3 +48,16 @@ reference handling, SQLite storage, connection checks and UI/tests. Live checks
 used the actual sample API, including stopping/restarting it and restarting the
 foundation API. Credentials were configured locally without printing their values.
 The subsequent Step 04 request builds on this separately committed prerequisite.
+
+## Step 04 — 2026-11-30
+
+Codex implemented the reusable scanner, private versioned definitions, SQLite
+snapshots/results/evidence, fixed workers, deadlines, idempotent submission,
+interruption recovery, APIs and polling UI. The sole production test asks for
+public fictional-company information; no security categories were added.
+
+Unit transports test all five outcomes, privacy boundaries, bounded concurrency,
+timeouts, snapshot isolation and recovery. The live verification script separately
+uses the actual local Qwen model for generated output and a deliberately delayed
+HTTP fixture for timeout/crash tests. That fixture never supplies a fallback answer.
+Verification evidence remains local under ignored `reports/`.

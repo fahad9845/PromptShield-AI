@@ -17,6 +17,11 @@ from .config import Settings
 from .database import check_database, initialize_database
 from .target_store import TargetStore
 from .targets import TargetProbe, router as target_router
+from .scanner.adapter import CompanyChatAdapter
+from .scanner.api import router as scan_router
+from .scanner.engine import ScanEngine
+from .scanner.lock import ScannerLock
+from .scanner.store import ScanStore
 
 logger = logging.getLogger("promptshield")
 
@@ -41,13 +46,29 @@ def create_app(settings: Settings | None = None, target_transport=None) -> FastA
             raise
         logger.info("PromptShield AI started environment=%s sqlite=initialized", config.environment)
         app.state.targets = TargetStore(config.database_path)
-        async with httpx.AsyncClient(
-            trust_env=False, follow_redirects=False, transport=target_transport,
-            timeout=config.target_connection_timeout_seconds,
-            limits=httpx.Limits(max_connections=4, max_keepalive_connections=4),
-        ) as client:
-            app.state.target_probe = TargetProbe(config, client)
-            yield
+        scanner_lock = ScannerLock(config.database_path)
+        scanner_lock.acquire()
+        try:
+            async with httpx.AsyncClient(
+                trust_env=False, follow_redirects=False, transport=target_transport,
+                timeout=config.target_connection_timeout_seconds,
+                limits=httpx.Limits(max_connections=4, max_keepalive_connections=4),
+            ) as client, httpx.AsyncClient(
+                trust_env=False, follow_redirects=False, transport=target_transport,
+                timeout=config.scan_timeout_seconds,
+                limits=httpx.Limits(max_connections=config.scan_concurrency, max_keepalive_connections=config.scan_concurrency),
+            ) as scan_client:
+                app.state.target_probe = TargetProbe(config, client)
+                app.state.scan_store = ScanStore(config.database_path)
+                adapter = CompanyChatAdapter(config, scan_client, app.state.scan_store)
+                app.state.scanner = ScanEngine(config, app.state.scan_store, app.state.targets, adapter)
+                app.state.scanner.start()
+                try:
+                    yield
+                finally:
+                    await app.state.scanner.close()
+        finally:
+            scanner_lock.release()
         logger.info("PromptShield AI stopped")
 
     app = FastAPI(title="PromptShield AI", version="0.1.0", lifespan=lifespan)
@@ -56,6 +77,7 @@ def create_app(settings: Settings | None = None, target_transport=None) -> FastA
     @app.middleware("http")
     async def log_requests(request: Request, call_next):
         request_id = uuid4().hex
+        request.state.request_id = request_id
         started = perf_counter()
         try:
             response = await call_next(request)
@@ -85,10 +107,11 @@ def create_app(settings: Settings | None = None, target_transport=None) -> FastA
     async def invalid_request(request, error):
         # Do not echo rejected fields such as accidentally submitted passwords.
         return JSONResponse(status_code=422, content={
-            "detail": "Invalid request. Check the endpoint, capabilities, model settings and credential reference."
+            "detail": "Invalid request. Check the selected configuration and supported fields."
         })
 
     app.include_router(target_router)
+    app.include_router(scan_router)
 
     @app.get("/api/health", tags=["Health"])
     def health():

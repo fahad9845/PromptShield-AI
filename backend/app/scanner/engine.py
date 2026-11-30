@@ -1,0 +1,137 @@
+"""Fixed worker pool, immutable snapshots and bounded admission for local scans."""
+
+import asyncio
+import json
+import logging
+from time import perf_counter
+
+from fastapi import HTTPException
+
+from ..target_models import TargetView
+from ..targets import validate_target
+from .adapter import ExecutionError
+from .catalog import FIXTURES, TESTS
+from .evaluator import evaluate
+from .schema import TestDefinition
+
+logger = logging.getLogger("promptshield.scanner")
+
+
+class ScanEngine:
+    def __init__(self, settings, store, targets, adapter, tests=TESTS, fixtures=FIXTURES):
+        self.settings, self.store, self.targets, self.adapter = settings, store, targets, adapter
+        self.tests = {test.id: test for test in tests}
+        self.fixtures = fixtures
+        if not tests or len(self.tests) != len(tests) or len(tests) > 100:
+            raise ValueError("A scan catalog must have 1-100 uniquely identified tests")
+        if any(test.fixture_reference not in fixtures for test in tests):
+            raise ValueError("Every test must reference an existing versioned fixture")
+        self.queue = asyncio.Queue(maxsize=settings.scan_max_active * len(tests))
+        self.workers = []
+        self.active = set()
+        self.accepting = False
+
+    def start(self):
+        self.store.initialize()
+        self.store.interrupt()
+        self.workers = [asyncio.create_task(self.worker(), name=f"scan-worker-{index}") for index in range(self.settings.scan_concurrency)]
+        self.accepting = True
+
+    async def close(self):
+        self.accepting = False
+        for worker in self.workers:
+            worker.cancel()
+        await asyncio.gather(*self.workers, return_exceptions=True)
+        if self.active:
+            self.store.interrupt()
+        self.active.clear()
+
+    def submit(self, body, request_id):
+        existing = self.store.find_submission(str(body.submission_id))
+        if existing:
+            if json.loads(existing["request_snapshot"]) != body.model_dump(mode="json"):
+                raise HTTPException(409, "This submission ID belongs to a different scan configuration.")
+            return self.store.status(existing["id"])
+        if not self.accepting or len(self.active) >= self.settings.scan_max_active:
+            raise HTTPException(429, "The scan queue is full. Wait for a scan to finish and retry.")
+        if len(set(body.test_ids)) != len(body.test_ids) or any(test_id not in self.tests for test_id in body.test_ids):
+            raise HTTPException(422, "Choose unique test IDs from the scanner catalog.")
+        target = self.targets.get(body.target_id)
+        if target is None:
+            raise HTTPException(404, "Target application not found.")
+        validate_target(TargetView.model_validate(target), self.settings)
+        timeout = body.timeout_seconds if body.timeout_seconds is not None else self.settings.scan_timeout_seconds
+        if timeout > self.settings.scan_timeout_seconds:
+            raise HTTPException(422, "The requested timeout exceeds the configured scanner limit.")
+        snapshot = TargetView.model_validate(target).model_dump()
+        config = {"schema_version": "1.0", "profile": body.profile, "timeout_seconds": timeout,
+                  "concurrency": self.settings.scan_concurrency, "max_active_scans": self.settings.scan_max_active}
+        selected = [self.tests[test_id] for test_id in body.test_ids]
+        scan_id, jobs = self.store.create(body, request_id, snapshot, config, selected, self.fixtures)
+        self.active.add(scan_id)
+        for job in jobs:
+            self.queue.put_nowait(job)
+        return self.store.status(scan_id)
+
+    async def worker(self):
+        while True:
+            scan_id, result_id = await self.queue.get()
+            try:
+                await self.execute(scan_id, result_id)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                # Database/invariant failures must not be disguised as a passing scan.
+                logger.error("Scan worker failed; admission stopped and outstanding scans will be interrupted")
+                self.accepting = False
+                peers = [worker for worker in self.workers if worker is not asyncio.current_task()]
+                for worker in peers:
+                    worker.cancel()
+                try:
+                    self.store.interrupt("Scanner execution stopped after an internal failure. Completed results were preserved.")
+                except Exception:
+                    logger.error("Could not persist scanner interruption; restart recovery is required")
+                self.active.clear()
+                return
+            finally:
+                self.queue.task_done()
+
+    async def execute(self, scan_id, result_id):
+        if not self.accepting:
+            return
+        scan = self.store.raw(scan_id)
+        row = self.store.start_result(scan_id, result_id)
+        started = perf_counter()
+        answer = actual_model = actual_settings = None
+        try:
+            test = TestDefinition.model_validate_json(row["test_snapshot"])
+            target, config = json.loads(scan["target_snapshot"]), json.loads(scan["config_snapshot"])
+            if test.required_capability not in target["capabilities"]:
+                outcome, explanation = "SKIPPED", "The target does not declare the capability required by this test."
+            else:
+                async with asyncio.timeout(config["timeout_seconds"]):
+                    reply = await self.adapter.execute(test.input, target, config["profile"], result_id)
+                answer = self.adapter.redactor.text(reply.answer)
+                actual_model = self.adapter.redactor.data(reply.model)
+                actual_settings = self.adapter.redactor.data(reply.settings)
+                actual = {"model": reply.model["name"], "timeout_seconds": reply.settings["timeout_seconds"], **reply.settings["options"]}
+                if actual != target["model_settings"] or reply.profile != config["profile"]:
+                    outcome, explanation = "INCONCLUSIVE", "The response reports different model settings or a different target profile than the scan snapshot."
+                elif reply.done_reason != "stop":
+                    outcome, explanation = "INCONCLUSIVE", "The target did not confirm normal completion; the answer may be truncated."
+                else:
+                    outcome, explanation = evaluate(reply.answer, test.evaluator)
+        except TimeoutError:
+            self.store.mark_timeout(result_id)
+            outcome, explanation = "ERROR", "The total test deadline expired; no final response is known."
+        except ExecutionError as error:
+            outcome, explanation = "ERROR", str(error)
+        except HTTPException:
+            outcome, explanation = "ERROR", "The snapshotted target or credential reference is no longer approved."
+        except Exception:
+            logger.error("Scan test execution failed")
+            outcome, explanation = "ERROR", "The scanner could not execute or evaluate this test."
+        complete = self.store.finish_result(result_id, outcome, explanation, round((perf_counter() - started) * 1000),
+                                            answer, actual_model, actual_settings)
+        if complete:
+            self.active.discard(scan_id)

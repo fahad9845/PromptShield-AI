@@ -2,11 +2,15 @@
 
 PromptShield AI uses React, Vite, Tailwind CSS, FastAPI, and SQLite. Step 01 provides
 the workspace and live backend status. Step 02 adds a controlled synthetic company
-chatbot backed by local Ollama and a chat playground. Scanners, RAG and tools are
-not implemented.
+chatbot backed by local Ollama and a chat playground. Step 03 adds saved local
+targets; Step 04 adds a reusable scan engine with one public-information smoke
+test. Security categories, RAG and tools are not implemented.
 
 For the separate chatbot on **port 8001**, local model setup, demo credentials,
 configuration profiles and live checks, see [the company chatbot guide](sample_app/README.md).
+
+For scan setup, APIs, privacy boundaries, outcomes, recovery and verification, see
+[the scan engine guide](docs/SCANNER.md). Open `/#scans` to run the smoke check.
 
 ## Target applications
 
@@ -178,10 +182,10 @@ Preview the built frontend with `npm --prefix frontend run preview`, then open
 ## Layout
 
 ```text
-frontend/     React welcome, status and chat views, Tailwind, Vite, frontend tests
-backend/      FastAPI application, configuration, SQLite lifecycle, dependency locks
+frontend/     React welcome, status, chat, targets and scans, Tailwind, Vite, tests
+backend/      FastAPI, target registry, reusable scanner, SQLite, dependency locks
 sample_app/   Separate company chatbot, Ollama adapter, local setup and live checks
-test_cases/   Backend foundation and company chatbot tests
+test_cases/   Backend foundation, chatbot, target and scan-engine tests
 benchmarks/   Reserved for future benchmark work
 docs/         Build rules, progress, AI usage, third-party attribution
 reports/      Ignored generated output; tracked README only

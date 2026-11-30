@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     target_allowed_origins: list[str] = Field(default_factory=list, max_length=32)
     target_credentials: dict[str, TargetCredential] = Field(default_factory=dict)
     target_connection_timeout_seconds: float = Field(default=5, ge=0.1, le=30)
+    scan_concurrency: int = Field(default=2, ge=1, le=8)
+    scan_max_active: int = Field(default=8, ge=1, le=64)
+    scan_timeout_seconds: float = Field(default=150, ge=0.01, le=600)
     cors_origins: list[str] = [
         "http://localhost:5173",
         "http://127.0.0.1:5173",

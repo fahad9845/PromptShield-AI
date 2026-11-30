@@ -139,3 +139,52 @@ the sample app restarted. The existing Starlette test-transport warning remains.
 
 No prompts or security tests are sent by Test Connection. This prerequisite is
 kept in a separate commit from Step 04.
+
+## Step 04 — Reusable scan engine
+
+Implemented on **2026-11-30**. The catalog contains exactly one harmless
+`public_information` smoke test. No security categories, RAG or tools were added.
+
+### Delivered
+
+- Version 1.0 test schema covering identity/category, description, required
+  capability, input, private expectation, fixture reference and private evaluator.
+- Separate evaluator, target adapter, fixed worker pool and SQLite store. The
+  adapter receives only public input and target/profile configuration.
+- Immutable test, fixture, target and runner snapshots; actual responses/model
+  metadata; API/outbound/target request IDs; timestamps, durations and evidence.
+- PASS, FAIL, ERROR, SKIPPED and INCONCLUSIVE outcomes with explanations.
+- Start/status/results/catalog/history APIs, idempotent submission, bounded
+  admission, total deadlines, response-size bounds and credential redaction.
+- A minimal scan page with real progress polling, recent history, actual answers,
+  evidence, timeout feedback, request cleanup and mobile layout.
+- Startup/shutdown interruption handling that preserves completed results,
+  distinguishes running from unstarted tests and leaves unknown durations null.
+  A process lock prevents competing workers from recovering another live process.
+
+### Verification
+
+| Check | Result |
+| --- | --- |
+| Backend tests | **102 passed**, including all five outcomes, privacy boundaries, escaped-credential redaction, snapshot isolation, concurrent workers/queue bounds, idempotency, timeouts, recovery and worker failure |
+| Frontend tests | **30 passed**, including start/retry IDs, real status polling, polling outage/recovery, terminal polling stop, history and unmount cleanup |
+| Production build / dependency checks | Build passed; no broken Python requirements; zero frontend audit vulnerabilities |
+| Actual model scan | Real `qwen3:0.6b` answered **Northstar Lantern Labs.**; smoke evaluator returned PASS |
+| Live progress | HTTP polls observed RUNNING with zero completed tests, followed by COMPLETED with one PASS |
+| Evidence / persistence | Actual response, model digest/settings, request IDs and timing saved; completed status/results were identical after hard restart; SQLite integrity check passed |
+| Real HTTP timeout | Delayed loopback endpoint produced ERROR with TIMEOUT evidence and no invented response |
+| Hard process restart | In-flight scan became INTERRUPTED/ERROR; queued scan became INTERRUPTED/SKIPPED; completed evidence was preserved |
+| Live browser | Actual PASS, status polling, saved results after reload, short-deadline ERROR, separate evidence, no page errors |
+| Visual review | Desktop and 390px mobile screenshots inspected; no horizontal overflow |
+| Private rule boundary | Tests verify absence from target requests, public API responses and OpenAPI; private rule markers absent from production frontend assets |
+
+Live model digest:
+`7df6b6e09427a769808717c0a93cadc4ae99ed4eb8bf5ca557c90846becea435`.
+Local evidence lives in ignored `reports/step04-live-verification.json`, its
+referenced SQLite database, `step04-browser.json`, and scan screenshots.
+The delayed fixture is only a transport-failure fixture and never produces an
+assistant answer. The existing Starlette HTTPX test-transport warning remains.
+
+See [scanner guide](SCANNER.md) for contracts, outcome semantics, privacy and
+limitations. Step 04 is committed separately from the target-registry prerequisite;
+the delivery message records the branch, commit and remote verification. Stop here.

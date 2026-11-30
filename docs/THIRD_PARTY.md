@@ -59,3 +59,7 @@ non-streaming chat and reports the actual model identity and requested settings.
 Step 03 also uses HTTPX in the foundation API for target connection checks. Its
 already-tested versions were promoted to `backend/requirements.txt`; the sample
 service now inherits those pins. No additional package or visual asset was added.
+
+Step 04 uses the existing Python standard library (`asyncio`, `sqlite3`, OS file
+locking), HTTPX, Pydantic, React and test tools. No new dependency, remote model
+provider or third-party visual asset was added.
