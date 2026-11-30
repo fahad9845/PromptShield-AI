@@ -33,3 +33,25 @@ Implementation references: [Vite 6](https://v6.vite.dev/guide/),
 [FastAPI lifespan](https://fastapi.tiangolo.com/advanced/events/),
 [FastAPI CORS](https://fastapi.tiangolo.com/tutorial/cors/), and
 [Pydantic settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/).
+
+## Step 02 additions — 2026-11-30
+
+- HTTPX is also a runtime dependency of the company chatbot's async Ollama
+  adapter. Its dependencies are pinned in `sample_app/requirements.txt`, layered
+  on the foundation lockfile. No new frontend package was needed.
+- [Ollama](https://github.com/ollama/ollama), local inference runtime,
+  [MIT license](https://github.com/ollama/ollama/blob/main/LICENSE). The workspace
+  uses the official Windows portable release **v0.40.19**. Release asset
+  `ollama-windows-amd64.zip` SHA-256 was verified against GitHub release metadata:
+  `0114b9f103d783b96f14390cf7f11d0fa360040b3ee9941f370fdee503cca308`.
+- [`qwen3:0.6b`](https://ollama.com/library/qwen3:0.6b), Q4_K_M, approximately
+  523 MB, from the official Ollama model library. Upstream
+  [Qwen/Qwen3-0.6B model card](https://huggingface.co/Qwen/Qwen3-0.6B) and
+  [Apache 2.0 license](https://huggingface.co/Qwen/Qwen3-0.6B/blob/main/LICENSE).
+  Runtime and weights are ignored local artifacts, not redistributed by this repo.
+  Verified installed manifest digest:
+  `7df6b6e09427a769808717c0a93cadc4ae99ed4eb8bf5ca557c90846becea435`.
+
+API references: [Ollama chat](https://docs.ollama.com/api/chat),
+[installed models](https://docs.ollama.com/api/tags). The adapter requests
+non-streaming chat and reports the actual model identity and requested settings.

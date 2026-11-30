@@ -1,8 +1,12 @@
 # PromptShield AI
 
-Step 01: a local development foundation built with React, Vite, Tailwind CSS,
-FastAPI, and SQLite. The welcome screen includes working navigation and a real
-backend connection indicator. Chatbot and scanner features are not implemented.
+PromptShield AI uses React, Vite, Tailwind CSS, FastAPI, and SQLite. Step 01 provides
+the workspace and live backend status. Step 02 adds a controlled synthetic company
+chatbot backed by local Ollama and a chat playground. Scanners, RAG and tools are
+not implemented.
+
+For the separate chatbot on **port 8001**, local model setup, demo credentials,
+configuration profiles and live checks, see [the company chatbot guide](sample_app/README.md).
 
 ## Prerequisites
 
@@ -95,8 +99,9 @@ status becomes **Not verified**. Previous success is cleared while rechecking.
 
 Logs go to the backend terminal with timestamps, severity, request ID, method,
 path, response status, and duration. Exception tracebacks stay server-side;
-request bodies, headers, query strings, and settings are not logged. This is a
-local development foundation; no authentication or security scanning is enabled.
+request bodies, headers, query strings, and settings are not logged. The foundation
+API has no authentication. The separate company chatbot uses local demo identities;
+no security scanning is enabled.
 
 ## Verify
 
@@ -134,10 +139,10 @@ Preview the built frontend with `npm --prefix frontend run preview`, then open
 ## Layout
 
 ```text
-frontend/     React welcome and status views, Tailwind, Vite, frontend tests
+frontend/     React welcome, status and chat views, Tailwind, Vite, frontend tests
 backend/      FastAPI application, configuration, SQLite lifecycle, dependency locks
-sample_app/   Reserved for a future step
-test_cases/   Backend foundation tests
+sample_app/   Separate company chatbot, Ollama adapter, local setup and live checks
+test_cases/   Backend foundation and company chatbot tests
 benchmarks/   Reserved for future benchmark work
 docs/         Build rules, progress, AI usage, third-party attribution
 reports/      Ignored generated output; tracked README only

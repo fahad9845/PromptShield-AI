@@ -21,5 +21,22 @@ The AI verified behavior using the checks recorded in `PROGRESS.md`. A passing
 foundation check does not establish the security effectiveness of future features.
 Human review remains appropriate before extending this local development base.
 
-Only Step 01 and the user's Git workflow instructions were in scope. No subsequent
-feature was authorized or implemented.
+Only Step 01 and the user's Git workflow instructions were in scope at that point.
+
+## Step 02 — 2026-11-30
+
+Codex inspected and completed the existing uncommitted company-chatbot work:
+the separate FastAPI service, async Ollama adapter, synthetic context, server-owned
+demo identities, two configuration profiles, React playground, tests and docs.
+It repaired request cleanup and bounded history handling, and added total-deadline
+verification. Model/license references were checked against official Ollama and
+Qwen sources. Runtime and model downloads are local, ignored artifacts.
+
+Mock transports are confined to unit tests. Live verification scripts send real
+requests to the local service and require actual model output; they have no canned
+fallback. Generated evidence is saved under ignored `reports/`. Demo passwords
+are generated locally, kept in ignored `.env`, and excluded from prompts and reports.
+
+The selected scope is Step 02 only. No scanner, RAG, tool execution, injection
+detector or content filter was implemented. The Mitigated profile's prompt guidance
+does not establish that the model will enforce the intended access rules.

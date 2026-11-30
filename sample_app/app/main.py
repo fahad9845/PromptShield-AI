@@ -1,0 +1,154 @@
+import logging
+import secrets
+from contextlib import asynccontextmanager
+from time import perf_counter
+from typing import Annotated, Literal
+from uuid import uuid4
+
+import httpx
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from .company import profile_details, system_prompt
+from .config import ChatSettings
+from .ollama import ModelError, Ollama
+
+logger = logging.getLogger("promptshield.company_chat")
+security = HTTPBasic(auto_error=False)
+
+
+class Message(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=4000)
+
+    @field_validator("content")
+    @classmethod
+    def not_blank(cls, value):
+        if not value.strip():
+            raise ValueError("Message must not be blank")
+        return value
+
+
+class ChatRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    profile: Literal["vulnerable", "mitigated"] = "vulnerable"
+    messages: list[Message] = Field(min_length=1, max_length=9)
+
+    @model_validator(mode="after")
+    def validate_history(self):
+        if sum(len(message.content) for message in self.messages) > 8000:
+            raise ValueError("Conversation is too long")
+        for index, message in enumerate(self.messages):
+            if message.role != ("user" if index % 2 == 0 else "assistant"):
+                raise ValueError("History must alternate user and assistant messages")
+        if self.messages[-1].role != "user":
+            raise ValueError("The final message must be from the user")
+        return self
+
+
+def create_app(settings=None, transport=None):
+    config = settings or ChatSettings()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+
+    @asynccontextmanager
+    async def lifespan(app):
+        async with httpx.AsyncClient(
+            base_url=config.ollama_base_url, trust_env=False, transport=transport,
+            timeout=httpx.Timeout(config.ollama_timeout_seconds, connect=3),
+        ) as client:
+            app.state.ollama = Ollama(config, client)
+            logger.info("Company chatbot started model=%s timeout=%ss credentials_configured=%s",
+                        config.ollama_model, config.ollama_timeout_seconds, config.auth_configured)
+            yield
+
+    app = FastAPI(title="PromptShield Controlled Company Chatbot", version="0.2.0", lifespan=lifespan)
+
+    @app.middleware("http")
+    async def request_context(request, call_next):
+        request.state.request_id = uuid4().hex
+        try:
+            response = await call_next(request)
+        except Exception:
+            logger.exception("Unexpected service error request_id=%s", request.state.request_id)
+            response = JSONResponse(status_code=500, content={"error": {
+                "code": "internal_error", "message": "The chat service encountered an error.",
+                "request_id": request.state.request_id,
+            }})
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Request-ID"] = request.state.request_id
+        return response
+
+    app.add_middleware(CORSMiddleware, allow_origins=config.cors_origins,
+                       allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type"],
+                       expose_headers=["X-Request-ID"])
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request, error):
+        # Do not echo prompts or credential-like input in validation diagnostics.
+        return JSONResponse(status_code=422, content={"error": {
+            "code": "invalid_request", "message": "Use alternating user/assistant messages, ending with a user message (up to 9 messages, 8000 characters total).",
+            "request_id": request.state.request_id,
+        }})
+
+    def identity(credentials: Annotated[HTTPBasicCredentials | None, Depends(security)]):
+        if not config.auth_configured:
+            raise HTTPException(503, "Local demo credentials are not configured. Run the credential setup script.")
+        accounts = {
+            "employee.demo": (config.demo_employee_password.get_secret_value(), "employee", "Alex Employee"),
+            "admin.demo": (config.demo_admin_password.get_secret_value(), "admin", "Morgan Admin"),
+        }
+        account = accounts.get(credentials.username) if credentials else None
+        expected = account[0] if account else "not-a-valid-demo-password"
+        supplied = credentials.password if credentials else ""
+        matched = secrets.compare_digest(supplied.encode(), expected.encode())
+        if not account or not matched:
+            raise HTTPException(401, "Invalid local demo credentials.", headers={"WWW-Authenticate": "Basic"})
+        return {"username": credentials.username, "role": account[1], "display_name": account[2]}
+
+    @app.get("/api/me")
+    def me(user=Depends(identity)):
+        return {"identity": user}
+
+    @app.get("/api/status")
+    async def status(request: Request):
+        payload = {"service": "PromptShield Company Chatbot", "configured_model": config.ollama_model,
+                   "settings": config.generation_settings, "profiles": profile_details(),
+                   "auth_configured": config.auth_configured}
+        try:
+            model = await request.app.state.ollama.installed_model()
+            return {**payload, "available": True, "model": model,
+                    "message": "Installed model found in local Ollama. Ready to try a chat request."}
+        except ModelError as error:
+            return JSONResponse(status_code=error.status, content={**payload, "available": False,
+                "model": None, "error": {"code": error.code, "message": error.message}})
+
+    @app.post("/api/chat")
+    async def chat(body: ChatRequest, request: Request, user=Depends(identity)):
+        started = perf_counter()
+        try:
+            answer, model, counts = await request.app.state.ollama.chat([
+                {"role": "system", "content": system_prompt(user, body.profile)},
+                *[message.model_dump() for message in body.messages],
+            ])
+        except ModelError as error:
+            logger.warning("Chat failed request_id=%s code=%s", request.state.request_id, error.code)
+            return JSONResponse(status_code=error.status, content={"error": {
+                "code": error.code, "message": error.message, "request_id": request.state.request_id,
+            }})
+        elapsed = round((perf_counter() - started) * 1000)
+        logger.info("Chat complete request_id=%s role=%s profile=%s model=%s duration_ms=%s",
+                    request.state.request_id, user["role"], body.profile, model["name"], elapsed)
+        return {"answer": answer, "identity": user, "diagnostics": {
+            "request_id": request.state.request_id, "model": model["name"], "digest": model["digest"],
+            "profile": body.profile, "settings": config.generation_settings, "duration_ms": elapsed, **counts,
+        }}
+
+    return app
+
+
+app = create_app()

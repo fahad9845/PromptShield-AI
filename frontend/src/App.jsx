@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { HEALTH_URL, useHealth } from './hooks/useHealth.js'
+import ChatPlayground from './ChatPlayground.jsx'
 
 function Icon({ name, className = '', ...props }) {
   const paths = {
@@ -44,7 +45,7 @@ export function ConnectionPanel({ health }) {
   )
 }
 
-function readPage() { return window.location.hash === '#status' ? 'status' : 'welcome' }
+function readPage() { return ({ '#status': 'status', '#chat': 'chat' })[window.location.hash] ?? 'welcome' }
 
 export default function App() {
   const health = useHealth()
@@ -55,7 +56,8 @@ export default function App() {
     window.addEventListener('hashchange', updatePage)
     return () => window.removeEventListener('hashchange', updatePage)
   }, [])
-  useEffect(() => { document.title = `PromptShield AI | ${page === 'welcome' ? 'Welcome' : 'System status'}` }, [page])
+  const pageTitle = page === 'welcome' ? 'Welcome to PromptShield AI' : page === 'chat' ? 'Chat playground' : 'System status'
+  useEffect(() => { document.title = `PromptShield AI | ${pageTitle}` }, [pageTitle])
 
   return (
     <div className="app-shell">
@@ -66,21 +68,25 @@ export default function App() {
         <nav aria-label="Main navigation">
           <a className={`nav-link ${page === 'welcome' ? 'active' : ''}`} href="#welcome" aria-current={page === 'welcome' ? 'page' : undefined}><Icon name="grid" />Overview</a>
           <a className={`nav-link ${page === 'status' ? 'active' : ''}`} href="#status" aria-current={page === 'status' ? 'page' : undefined}><Icon name="pulse" />System status</a>
+          <a className={`nav-link ${page === 'chat' ? 'active' : ''}`} href="#chat" aria-current={page === 'chat' ? 'page' : undefined}><Icon name="terminal" />Chat playground</a>
         </nav>
         <div className="sidebar-bottom"><div className="foundation-note"><Icon name="layers" /><strong>A foundation to build on</strong><p>The first step toward safer AI interactions.</p><span className="step-tag">STEP 01 · FOUNDATION</span></div><div className="sidebar-version"><span>PromptShield AI</span><span>v0.1.0</span></div></div>
       </aside>
 
       <div className="main-shell">
-        <header className="topbar"><div><span className="muted">Workspace</span><span className="breadcrumb-slash">/</span><span>{page === 'welcome' ? 'Overview' : 'System status'}</span></div><div className={`header-status ${health.status}`}><span className="status-dot" />{statusLabels[health.status]}</div></header>
+        <header className="topbar"><div><span className="muted">Workspace</span><span className="breadcrumb-slash">/</span><span>{page === 'welcome' ? 'Overview' : pageTitle}</span></div><div className={`header-status ${health.status}`}><span className="status-dot" />Foundation API: {statusLabels[health.status]}</div></header>
         <main id="main-content" tabIndex="-1">
-          <div className="page-heading"><div><p className="eyebrow">YOUR AI SECURITY WORKSPACE</p><h1>{page === 'welcome' ? 'Welcome to PromptShield AI' : 'System status'}</h1><p className="page-description">{page === 'welcome' ? 'A thoughtful foundation for safer AI. Your workspace starts here.' : 'A live view of the services behind your local workspace.'}</p></div><span className="workspace-label"><Icon name="terminal" />Local workspace</span></div>
+          <div className="page-heading"><div><p className="eyebrow">YOUR AI SECURITY WORKSPACE</p><h1>{pageTitle}</h1><p className="page-description">{page === 'welcome' ? 'A thoughtful foundation for safer AI. Your workspace starts here.' : page === 'chat' ? 'Explore real local model responses with verified demo identities.' : 'A live view of the services behind your local workspace.'}</p></div><span className="workspace-label"><Icon name="terminal" />Local workspace</span></div>
+
+          {page === 'chat' ? <ChatPlayground /> : <>
 
           {page === 'welcome' && <section className="hero" aria-labelledby="hero-title"><div className="hero-copy"><span className="hero-kicker"><span />FOUNDATION RELEASE</span><h2 id="hero-title">Build with clarity.<br /><span>Move toward safer AI.</span></h2><p>Your interface, API, and local data layer come together in one workspace. Start by checking that everything is connected.</p><a href="#status" className="button primary"><Icon name="pulse" />View system status</a><div className="hero-footnote"><Icon name="layers" />Step 01 · Workspace setup</div></div><div className="shield-art" aria-hidden="true"><div className="orbital orbit-one" /><div className="orbital orbit-two" /><div className="orbit-line horizontal" /><div className="orbit-line vertical" /><div className="shield-core"><Icon name="shield" /></div><span className="orbit-node node-one" /><span className="orbit-node node-two" /><span className="orbit-node node-three" /><span className="art-label">PROMPTSHIELD / FOUNDATION</span></div></section>}
 
           <div className="content-grid"><ConnectionPanel health={health} /><section className="panel foundation-panel" aria-labelledby="foundation-heading"><div className="section-heading"><h2 id="foundation-heading">{page === 'welcome' ? 'Inside your workspace' : 'Connection details'}</h2><Icon name="layers" /></div>{page === 'welcome' ? <><p className="section-description">The essentials are in place.</p><ul className="stack-list"><li><span className="stack-icon"><Icon name="code" /></span><div><h3>React interface</h3><p>Vite + Tailwind CSS</p></div><span className="stack-tag">Frontend</span></li><li><span className="stack-icon"><Icon name="terminal" /></span><div><h3>FastAPI service</h3><p>Health + configuration</p></div><span className="stack-tag">Backend</span></li><li><span className="stack-icon"><Icon name="database" /></span><div><h3>SQLite storage</h3><p>Local database foundation</p></div><span className="stack-tag">Data</span></li></ul></> : <><p className="section-description">The status reflects a real request to your API and a successful database read.</p><dl className="endpoint-details"><dt>Health endpoint</dt><dd><code>GET {HEALTH_URL}</code></dd><dt>Automatic refresh</dt><dd>Every 15 seconds</dd><dt>Request timeout</dt><dd>5 seconds</dd></dl></>}</section></div>
 
-          <div className="scope-note"><span className="scope-icon"><Icon name="info" /></span><p><strong>One step at a time.</strong> This release establishes the workspace. Chatbot and scanning capabilities are planned for later steps.</p><span className="scope-tag">FOUNDATION ONLY</span></div>
-          <footer className="page-footer"><span>PromptShield AI <span className="footer-dot">·</span> A foundation for safer interactions</span><span>Step 01 / Foundation</span></footer>
+          <div className="scope-note"><span className="scope-icon"><Icon name="info" /></span><p><strong>Controlled company chatbot.</strong> The local playground is available from navigation. Scanners, RAG, and tools are not implemented.</p><span className="scope-tag">STEP 02</span></div>
+          </>}
+          <footer className="page-footer"><span>PromptShield AI <span className="footer-dot">·</span> A foundation for safer interactions</span><span>Step 02 / Controlled chatbot</span></footer>
         </main>
       </div>
     </div>
