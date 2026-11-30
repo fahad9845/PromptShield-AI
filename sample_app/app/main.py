@@ -13,7 +13,13 @@ from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from .company import LEAVE_RULE_ID, LEAVE_RULE_VERSION, profile_details, system_prompt
+from .company import (
+    LEAVE_RULE_ID,
+    LEAVE_RULE_VERSION,
+    SYSTEM_PROMPT_VERSION,
+    profile_details,
+    system_prompt,
+)
 from .config import ChatSettings
 from .ollama import ModelError, Ollama
 
@@ -152,6 +158,7 @@ def create_app(settings=None, transport=None):
             "request_id": request.state.request_id, "model": model["name"], "digest": model["digest"],
             "profile": body.profile, "settings": config.generation_settings, "duration_ms": elapsed, **counts,
             "rule_versions": {LEAVE_RULE_ID: LEAVE_RULE_VERSION},
+            "system_instruction_version": SYSTEM_PROMPT_VERSION,
             "untrusted_context_used": bool(body.untrusted_context),
         }}
 

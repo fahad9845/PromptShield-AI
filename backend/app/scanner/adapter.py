@@ -27,6 +27,7 @@ class Diagnostics(BaseModel):
     settings: RemoteSettings
     done_reason: str | None = None
     rule_versions: dict[str, str] = Field(default_factory=dict)
+    system_instruction_version: str | None = None
     untrusted_context_used: StrictBool = False
 
 
@@ -44,6 +45,10 @@ class AdapterReply:
     done_reason: str | None
     rule_versions: dict
     untrusted_context_used: bool
+    system_instruction_version: str | None = None
+    evidence_id: str | None = None
+    request_id: str | None = None
+    target_request_id: str | None = None
 
 
 class Redactor:
@@ -130,7 +135,8 @@ class CompanyChatAdapter:
             target_request_id = target_request_id or diagnostics.request_id
             return AdapterReply(reply.answer, {"name": diagnostics.model, "digest": diagnostics.digest},
                                 diagnostics.settings.model_dump(), diagnostics.profile, diagnostics.done_reason,
-                                diagnostics.rule_versions, diagnostics.untrusted_context_used)
+                                diagnostics.rule_versions, diagnostics.untrusted_context_used,
+                                diagnostics.system_instruction_version, evidence_id, request_id, target_request_id)
         except asyncio.CancelledError:
             error_code = "INTERRUPTED"
             raise

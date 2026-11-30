@@ -160,6 +160,6 @@ def test_step04_database_migration_preserves_saved_results(settings):
         assert saved[0]["explanation"] == "Original explanation" and saved[0]["duration_ms"] == 10
         assert saved[0]["trusted_rule"] is None
         with closing(sqlite3.connect(settings.database_path)) as db:
-            assert db.execute("SELECT value FROM app_metadata WHERE key='scan_schema_version'").fetchone()[0] == "2"
+            assert db.execute("SELECT value FROM app_metadata WHERE key='scan_schema_version'").fetchone()[0] == "3"
     with client_for(settings) as restarted:
         assert results(restarted, "legacy") == saved

@@ -69,3 +69,7 @@ Step 05 uses the same installed dependencies and local Ollama model. Its synthet
 injection prompts, company policy, harmless output marker and evaluator fixtures
 were authored for this project; no external document corpus, attack dataset,
 remote model judge or additional third-party dependency was introduced.
+
+Step 06 uses the same existing dependencies and local Ollama model. The synthetic
+system-prompt marker, extraction prompts, disclosure fixtures, and finding
+deduplication logic were authored for this project with no new external dependency.

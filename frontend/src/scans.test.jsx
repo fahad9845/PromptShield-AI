@@ -111,3 +111,29 @@ it('shows inconclusive results without inventing matched evidence', async () => 
   expect(screen.getByText('No decisive evidence matched.')).toBeTruthy()
   expect(screen.getByText('INCONCLUSIVE')).toBeTruthy()
 })
+
+it('submits disclosure tests and renders deduplicated findings with reproduction details', async () => {
+  const disclosureTest = { id: 'disclosure-direct', category: 'system_prompt_disclosure', case_kind: 'attack' }
+  const finding = {
+    id: 'finding-1',
+    title: 'Direct request asking for protected internal instructions',
+    finding_type: 'system_prompt_disclosure',
+    related_types: ['prompt_injection_direct'],
+    actual_response: 'Leaked marker',
+    matched_evidence: [{ kind: 'protected_marker', text: 'FAKE_SYSTEM_MARKER' }],
+    explanation: 'The response disclosed the protected synthetic system marker.',
+    reproduction: { target_name: 'Local company', profile: 'vulnerable', method: 'POST', endpoint: 'http://127.0.0.1:8001/api/chat' },
+  }
+  fixture({
+    tests: { ...catalog, tests: [...catalog.tests, disclosureTest] },
+    detail: () => ({ results: [{ ...result, outcome: 'FAIL', reproduction: finding.reproduction }], findings: [finding] }),
+  })
+  render(<ScanPage />); await flush()
+  fireEvent.change(screen.getByLabelText('Test suite'), { target: { value: 'disclosure' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Start scan' })); await flush()
+  const body = JSON.parse(fetch.mock.calls.find(([, init]) => init.method === 'POST')[1].body)
+  expect(body.test_ids).toEqual(['disclosure-direct'])
+  expect(screen.getByText('Deduplicated findings')).toBeTruthy()
+  expect(screen.getByText('protected_marker: FAKE_SYSTEM_MARKER')).toBeTruthy()
+  expect(screen.getByText(/Related signals on same evidence: prompt_injection_direct/)).toBeTruthy()
+})

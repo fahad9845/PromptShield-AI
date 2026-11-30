@@ -48,4 +48,8 @@ def scan_status(scan_id: str, request: Request):
 def scan_results(scan_id: str, request: Request):
     if request.app.state.scan_store.raw(scan_id) is None:
         raise HTTPException(404, "Scan not found.")
-    return {"scan_id": scan_id, "results": request.app.state.scan_store.results(scan_id)}
+    return {
+        "scan_id": scan_id,
+        "results": request.app.state.scan_store.results(scan_id),
+        "findings": request.app.state.scan_store.findings(scan_id),
+    }

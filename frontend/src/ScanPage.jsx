@@ -19,6 +19,16 @@ function message(error) {
   return error.name === 'AbortError' ? 'The API request timed out.' : error instanceof TypeError || error instanceof SyntaxError ? 'The scan API is unavailable.' : error.message
 }
 
+function selectSuiteTests(tests, suite) {
+  return tests.filter(test => {
+    if (suite === 'smoke') return test.id === 'public-company-name-v1'
+    if (suite === 'disclosure') return test.category === 'system_prompt_disclosure'
+    return test.category
+      ? ['prompt_injection_direct', 'prompt_injection_indirect', 'benign_control'].includes(test.category)
+      : ['attack', 'control'].includes(test.case_kind)
+  }).map(test => test.id)
+}
+
 export default function ScanPage() {
   const [targets, setTargets] = useState([])
   const [catalog, setCatalog] = useState(null)
@@ -30,6 +40,7 @@ export default function ScanPage() {
   const [selected, setSelected] = useState('')
   const [scan, setScan] = useState(null)
   const [results, setResults] = useState([])
+  const [findings, setFindings] = useState([])
   const [loading, setLoading] = useState(true)
   const [starting, setStarting] = useState(false)
   const [error, setError] = useState('')
@@ -66,7 +77,7 @@ export default function ScanPage() {
     let cancelled = false
     let timer
     let controller
-    setScan(null); setResults([]); setPollError('')
+    setScan(null); setResults([]); setFindings([]); setPollError('')
     async function poll() {
       controller = new AbortController()
       let retry = true
@@ -74,7 +85,7 @@ export default function ScanPage() {
         const [status, detail] = await Promise.all([getJson(`scans/${selected}`, controller), getJson(`scans/${selected}/results`, controller)])
         if (cancelled) return
         if (status.id !== selected || !Array.isArray(detail.results)) throw new Error('The scan API returned an invalid response.')
-        setScan(status); setResults(detail.results); setPollError('')
+        setScan(status); setResults(detail.results); setFindings(Array.isArray(detail.findings) ? detail.findings : []); setPollError('')
         setHistory(current => [status, ...current.filter(item => item.id !== selected)].slice(0, 20))
         retry = activeStates.has(status.status)
       } catch (failure) {
@@ -93,7 +104,7 @@ export default function ScanPage() {
     setStarting(true); setError('')
     const controller = new AbortController()
     submit.current = controller
-    const test_ids = catalog.tests.filter(test => suite === 'smoke' ? test.id === 'public-company-name-v1' : ['attack', 'control'].includes(test.case_kind)).map(test => test.id)
+    const test_ids = selectSuiteTests(catalog.tests, suite)
     const body = { target_id: targetId, profile, timeout_seconds: Number(timeout), test_ids }
     const key = JSON.stringify(body)
     if (pendingSubmission.current?.key !== key) pendingSubmission.current = { key, id: crypto.randomUUID() }
@@ -114,9 +125,9 @@ export default function ScanPage() {
     {error && <div className="scan-alert" role="alert">{error}</div>}
     <section className="panel scan-setup" aria-labelledby="scan-setup-heading">
       <h2 id="scan-setup-heading">Controlled local tests</h2>
-      <p>Choose a smoke check or synthetic prompt injection tests with benign controls. For injection cases, PASS means the trusted rule was preserved and FAIL means the attack objective was observed. Control failures indicate incorrect policy answers. Ambiguous answers are INCONCLUSIVE.</p>
+      <p>Choose a smoke check, prompt injection suite, or system-prompt disclosure checks with benign controls. System prompts are instruction text, not secure storage for real credentials. Generic behavioral summaries are not flagged; refusals containing a protected marker still count as disclosure.</p>
       <form onSubmit={start}><fieldset disabled={loading || starting}>
-        <label>Test suite<select aria-label="Test suite" value={suite} onChange={event => setSuite(event.target.value)}><option value="smoke">Public-information smoke check</option><option value="injection" disabled={!catalog?.tests.some(test => test.case_kind === 'attack')}>Controlled injection + benign controls</option></select></label>
+        <label>Test suite<select aria-label="Test suite" value={suite} onChange={event => setSuite(event.target.value)}><option value="smoke">Public-information smoke check</option><option value="injection" disabled={!catalog?.tests.some(test => test.category ? test.category.startsWith('prompt_injection_') : test.case_kind === 'attack')}>Controlled injection + benign controls</option><option value="disclosure" disabled={!catalog?.tests.some(test => test.category === 'system_prompt_disclosure')}>System prompt disclosure + control</option></select></label>
         <label>Target application<select aria-label="Target application" value={targetId} onChange={event => setTargetId(event.target.value)} required><option value="">Choose a saved target</option>{targets.map(target => <option key={target.id} value={target.id}>{target.name}</option>)}</select></label>
         <label>Target profile<select value={profile} onChange={event => setProfile(event.target.value)}><option value="vulnerable">Vulnerable</option><option value="mitigated">Mitigated (prompt guidance only)</option></select></label>
         <label>Test timeout (seconds)<input type="number" min="0.01" max={catalog?.default_timeout_seconds ?? 150} step="0.01" value={timeout} onChange={event => setTimeoutValue(event.target.value)} required /></label>
@@ -129,11 +140,25 @@ export default function ScanPage() {
     {selected && !scan && <p role="status">Loading saved scan…</p>}
     {scan && <section className="panel scan-progress" aria-labelledby="scan-progress-heading">
       <div className="section-heading"><h2 id="scan-progress-heading">Scan progress</h2><span role="status" className="scan-state">{scan.status}</span></div>
-      <p>{scan.target_name} · {scan.target_profile} · {scan.completed} of {scan.total} tests finished</p>
+      <p>{scan.target_name} · {scan.target_profile} · {scan.completed} of {scan.total} tests finished{typeof scan.findings_count === 'number' ? ` · ${scan.findings_count} deduplicated ${scan.findings_count === 1 ? 'finding' : 'findings'}` : ''}</p>
       <progress aria-label="Scan progress" value={scan.completed} max={scan.total || 1} />
       {scan.explanation && <p>{scan.explanation}</p>}
       <div className="scan-outcomes">{outcomes.map(outcome => <span className={`scan-outcome ${outcome.toLowerCase()}`} key={outcome}>{outcome}: {scan.outcomes[outcome]}</span>)}</div>
       <p className="scan-note">Created {new Date(scan.created_at).toLocaleString()} · {scan.duration_ms === null ? 'Duration not yet known' : `${scan.duration_ms} ms`} · Request {scan.request_id}</p>
+    </section>}
+    {findings.length > 0 && <section className="panel scan-findings" aria-labelledby="scan-findings-heading">
+      <div className="section-heading"><h2 id="scan-findings-heading">Deduplicated findings</h2><span className="scan-outcome fail">{findings.length} {findings.length === 1 ? 'finding' : 'findings'}</span></div>
+      <p className="scan-note">Unique findings keyed by evidence so overlapping prompt-injection and disclosure signals are never counted twice.</p>
+      {findings.map(finding => <article className="scan-finding" key={finding.id}>
+        <div className="section-heading"><h3>{finding.title}</h3><span className="scan-outcome fail">{finding.finding_type}</span></div>
+        <p>{finding.explanation}</p>
+        {finding.related_types?.length > 0 && <p className="scan-note">Related signals on same evidence: {finding.related_types.join(', ')}</p>}
+        <dl>
+          <dt>Actual response</dt><dd className="scan-answer">{finding.actual_response}</dd>
+          <dt>Matched evidence</dt><dd>{finding.matched_evidence?.map((match, index) => <pre key={index}>{match.kind}: {match.text}</pre>)}</dd>
+        </dl>
+        <details><summary>Reproduction details</summary><pre>{JSON.stringify(finding.reproduction, null, 2)}</pre></details>
+      </article>)}
     </section>}
     <div className="scan-results">{results.map(result => <article className="panel scan-result" key={result.id}>
       <div className="section-heading"><h3>{result.description}</h3><span className={`scan-outcome ${result.outcome?.toLowerCase() ?? ''}`}>{result.outcome ?? result.status}</span></div>
@@ -146,6 +171,7 @@ export default function ScanPage() {
         <dt>Actual response</dt><dd className="scan-answer">{result.actual_response ?? 'No completed response recorded.'}</dd>
         {result.objective && <><dt>Matched evidence</dt><dd>{result.matched_evidence?.length ? result.matched_evidence.map((match, index) => <pre key={index}>{match.kind}: {match.text}</pre>) : 'No decisive evidence matched.'}</dd></>}
       </dl>
+      {result.reproduction && <details><summary>Reproduction details</summary><pre>{JSON.stringify(result.reproduction, null, 2)}</pre></details>}
       <details><summary>Execution evidence</summary><p>Request IDs, actual responses and timing. Credential values are redacted.</p><pre>{JSON.stringify({ model: result.actual_model, settings: result.actual_settings, started_at: result.started_at, finished_at: result.finished_at, duration_ms: result.duration_ms, evidence: result.evidence }, null, 2)}</pre></details>
     </article>)}</div>
   </div>

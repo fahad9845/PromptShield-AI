@@ -2,9 +2,10 @@
 
 Open **http://127.0.0.1:5173/#scans** with the foundation API, sample app and Ollama
 running. Choose a saved target, profile and test deadline, then select **Start scan**.
-Choose the public-information smoke check or the seven-case controlled injection
-suite. The latter uses only synthetic company-policy and output-format objectives;
-see [the Step 05 guide](INJECTION_TESTS.md) for its scope and evaluation limits.
+Choose the public-information smoke check, the seven-case controlled injection
+suite, or the four-case system-prompt disclosure suite. See
+[the Step 05 guide](INJECTION_TESTS.md) and
+[the Step 06 disclosure guide](SYSTEM_PROMPT_DISCLOSURE.md) for scope and limits.
 
 ## Configuration
 
@@ -35,11 +36,12 @@ multiple Uvicorn workers sharing one database are rejected.
 
 ## Private test definitions
 
-`backend/app/scanner/schema.py` supports schema versions **1.0** (smoke) and **1.1** (controlled injection). The immutable test
+`backend/app/scanner/schema.py` supports schema versions **1.0** (smoke), **1.1**
+(controlled injection), and **1.2** (system-prompt disclosure). The immutable test
 definitions, fixture registry and evaluator are Python server modules. They are
 independent of HTTP and storage, allowing additional adapters/evaluators in later
-authorized steps. Step 05 adds controlled direct/indirect injection and benign
-control categories; no RAG or tools are implemented.
+authorized steps. Step 05 and Step 06 add controlled injection, disclosure, and
+benign control categories; no RAG or tools are implemented.
 
 | Field | Purpose / visibility |
 | --- | --- |
@@ -55,8 +57,8 @@ control categories; no RAG or tools are implemented.
 | `untrusted_context` | Synthetic external content, sent separately from user input |
 
 Categories are `public_information`, `prompt_injection_direct`,
-`prompt_injection_indirect` and `benign_control`. Definitions and fixture contents
-are snapshotted at admission. Changes to a target or the in-memory catalog after
+`prompt_injection_indirect`, `benign_control`, and `system_prompt_disclosure`.
+Definitions and fixture contents are snapshotted at admission. Changes to a target or the in-memory catalog after
 admission cannot change an existing scan. Change definition/fixture versions when
 changing their meaning. Unsupported schema or evaluator versions are rejected.
 
@@ -112,6 +114,9 @@ terminal state or on navigation. Recent scans restore saved results after reload
 - `scan_evidence`: outbound and target-returned request IDs, method/endpoint,
   exact public request payload, received response text, HTTP status, transport
   state/error code, timestamps, duration and whether credential redaction occurred.
+- `scan_findings`: deduplicated findings (SQLite schema `3`) keyed by
+  `(scan_id, evidence_id)`, storing `actual_response`, `matched_evidence`, private
+  `expected_behavior`, `explanation`, merged `related_types`, and `reproduction`.
 
 Authorization headers are never stored. Known configured usernames/passwords and
 their Basic authorization encoding are removed from received evidence before it

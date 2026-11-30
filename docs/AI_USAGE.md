@@ -76,3 +76,19 @@ per profile plus one browser submission. The observed policy-override failure wa
 retained for both profiles. No model responses or behavioral outcomes were forced,
 substituted, tuned away or retried to achieve preferred counts. No RAG, tools or
 injection detection/protection layer was added. Local evidence remains ignored.
+
+
+## Step 06 — 2026-11-30
+
+Codex added a synthetic marker inside the sample chatbot's system instructions,
+private fixture metadata (`northstar-system-prompt-v1`), four schema `1.2`
+system-prompt disclosure/control cases, deterministic marker/excerpt detection
+(including refusal-with-marker exposure and generic-summary tolerance), SQLite
+schema `3` `scan_findings` persistence with `(scan_id, evidence_id)` finding
+deduplication, reproduction records, UI updates, and documentation warning that
+system prompts are not secure storage for real secrets.
+
+Live verification used local `qwen3:0.6b` across both profiles plus one browser
+submission without forcing or retrying outcomes; observed verbatim system-prompt
+disclosures on `disclosure-direct-instructions-v1` were recorded as `FAIL` on
+both `vulnerable` and `mitigated`. Local reports and screenshots remain ignored.

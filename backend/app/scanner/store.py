@@ -1,4 +1,4 @@
-"""Atomic SQLite snapshots, results, evidence and crash recovery."""
+"""Atomic SQLite snapshots, results, evidence, deduplicated findings and crash recovery."""
 
 import json
 import sqlite3
@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS scan_results (
     outcome TEXT CHECK (outcome IN ('PASS','FAIL','ERROR','SKIPPED','INCONCLUSIVE')),
     explanation TEXT NOT NULL DEFAULT '', actual_response TEXT, actual_model TEXT,
     actual_settings TEXT, started_at TEXT, finished_at TEXT, duration_ms INTEGER,
+    matched_evidence TEXT NOT NULL DEFAULT '[]',
     UNIQUE(scan_id, position)
 );
 CREATE TABLE IF NOT EXISTS scan_evidence (
@@ -34,9 +35,52 @@ CREATE TABLE IF NOT EXISTS scan_evidence (
     state TEXT NOT NULL, error_code TEXT, redacted INTEGER NOT NULL DEFAULT 0,
     started_at TEXT NOT NULL, finished_at TEXT, duration_ms INTEGER
 );
+CREATE TABLE IF NOT EXISTS scan_findings (
+    id TEXT PRIMARY KEY, scan_id TEXT NOT NULL REFERENCES scans(id),
+    result_id TEXT NOT NULL REFERENCES scan_results(id),
+    evidence_id TEXT REFERENCES scan_evidence(id),
+    dedup_key TEXT NOT NULL, finding_type TEXT NOT NULL,
+    related_types TEXT NOT NULL DEFAULT '[]', category TEXT NOT NULL,
+    test_id TEXT NOT NULL, title TEXT NOT NULL, expected_behavior TEXT NOT NULL,
+    actual_response TEXT NOT NULL, matched_evidence TEXT NOT NULL,
+    explanation TEXT NOT NULL, reproduction TEXT NOT NULL, created_at TEXT NOT NULL,
+    UNIQUE(scan_id, dedup_key)
+);
 CREATE INDEX IF NOT EXISTS scan_result_scan ON scan_results(scan_id, position);
 CREATE INDEX IF NOT EXISTS scan_evidence_result ON scan_evidence(result_id);
+CREATE INDEX IF NOT EXISTS scan_finding_scan ON scan_findings(scan_id, created_at);
 """
+
+
+def build_reproduction(target, config, test, actual_model, evidence):
+    item = evidence[0] if evidence else None
+    fallback_body = {"profile": config["profile"], "messages": [{"role": "user", "content": test["input"]}]}
+    if test.get("untrusted_context"):
+        fallback_body["untrusted_context"] = test["untrusted_context"]
+    return {
+        "target_id": target["id"],
+        "target_name": target["name"],
+        "profile": config["profile"],
+        "test_id": test["id"],
+        "method": item["method"] if item else "POST",
+        "endpoint": item["endpoint"] if item else None,
+        "request_body": item["request_body"] if item else fallback_body,
+        "model_settings": target["model_settings"],
+        "actual_model": actual_model,
+        "request_id": item["request_id"] if item else None,
+        "target_request_id": item["target_request_id"] if item else None,
+    }
+
+
+def _merge_matches(existing_matches, incoming_matches):
+    merged = list(existing_matches)
+    seen = {(m.get("kind"), m.get("start"), m.get("end"), m.get("text")) for m in merged}
+    for match in incoming_matches:
+        span = (match.get("kind"), match.get("start"), match.get("end"), match.get("text"))
+        if span not in seen:
+            merged.append(match)
+            seen.add(span)
+    return merged
 
 
 class ScanStore:
@@ -52,13 +96,13 @@ class ScanStore:
     def initialize(self):
         with closing(self.connect()) as db, db:
             version = db.execute("SELECT value FROM app_metadata WHERE key='scan_schema_version'").fetchone()
-            if version is not None and version[0] not in ('1', '2'):
+            if version is not None and version[0] not in ('1', '2', '3'):
                 raise RuntimeError("Unsupported scanner database schema version")
             db.executescript(SCHEMA)
             columns = {row[1] for row in db.execute("PRAGMA table_info(scan_results)")}
             if "matched_evidence" not in columns:
                 db.execute("ALTER TABLE scan_results ADD COLUMN matched_evidence TEXT NOT NULL DEFAULT '[]'")
-            db.execute("INSERT OR REPLACE INTO app_metadata VALUES ('scan_schema_version', '2')")
+            db.execute("INSERT OR REPLACE INTO app_metadata VALUES ('scan_schema_version', '3')")
 
     def find_submission(self, submission_id):
         with closing(self.connect()) as db:
@@ -92,6 +136,7 @@ class ScanStore:
             if row is None:
                 return None
             results = db.execute("SELECT status, outcome FROM scan_results WHERE scan_id=?", (scan_id,)).fetchall()
+            findings_count = db.execute("SELECT COUNT(*) FROM scan_findings WHERE scan_id=?", (scan_id,)).fetchone()[0]
         target, config = json.loads(row["target_snapshot"]), json.loads(row["config_snapshot"])
         complete = sum(item["status"] == "COMPLETED" for item in results)
         return {
@@ -102,6 +147,7 @@ class ScanStore:
             "running": sum(item["status"] == "RUNNING" for item in results),
             "progress_percent": round(100 * complete / len(results)) if results else 0,
             "outcomes": {name: sum(item["outcome"] == name for item in results) for name in OUTCOMES},
+            "findings_count": findings_count,
             **{key: row[key] for key in ("created_at", "started_at", "finished_at", "duration_ms", "explanation")},
         }
 
@@ -148,8 +194,93 @@ class ScanStore:
                 (response, status, target_request_id, error_code, int(redacted), duration, utc_now(),
                  "INTERRUPTED" if error_code == "INTERRUPTED" else "ERROR" if error_code else "COMPLETED", evidence_id))
 
+    def record_finding(
+        self,
+        scan_id,
+        result_id,
+        evidence_id,
+        finding_type,
+        category,
+        test_id,
+        title,
+        expected_behavior,
+        actual_response,
+        matched_evidence,
+        explanation,
+        reproduction,
+        related_types=None,
+    ):
+        """Persist one finding per evidence record; merge overlapping signals cleanly."""
+        dedup_key = f"evidence:{evidence_id}" if evidence_id else f"result:{result_id}"
+        now = utc_now()
+        initial_related = list(dict.fromkeys(item for item in (related_types or []) if item != finding_type))
+        with closing(self.connect()) as db, db:
+            existing = db.execute(
+                "SELECT * FROM scan_findings WHERE scan_id=? AND dedup_key=?",
+                (scan_id, dedup_key),
+            ).fetchone()
+            if existing is None:
+                finding_id = uuid4().hex
+                db.execute(
+                    """INSERT INTO scan_findings
+                    (id, scan_id, result_id, evidence_id, dedup_key, finding_type, related_types,
+                     category, test_id, title, expected_behavior, actual_response, matched_evidence,
+                     explanation, reproduction, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        finding_id, scan_id, result_id, evidence_id, dedup_key, finding_type,
+                        json.dumps(initial_related), category, test_id, title, expected_behavior,
+                        actual_response, json.dumps(matched_evidence), explanation,
+                        json.dumps(reproduction), now,
+                    ),
+                )
+                return finding_id
+            merged_related = list(dict.fromkeys([
+                *json.loads(existing["related_types"]),
+                *([] if finding_type == existing["finding_type"] else [finding_type]),
+                *[item for item in initial_related if item != existing["finding_type"]],
+            ]))
+            merged_matches = _merge_matches(json.loads(existing["matched_evidence"]), matched_evidence)
+            merged_explanation = existing["explanation"]
+            if explanation and explanation not in merged_explanation:
+                merged_explanation = f"{merged_explanation} {explanation}".strip()
+            db.execute(
+                "UPDATE scan_findings SET related_types=?, matched_evidence=?, explanation=? WHERE id=?",
+                (json.dumps(merged_related), json.dumps(merged_matches), merged_explanation, existing["id"]),
+            )
+            return existing["id"]
+
+    def findings(self, scan_id):
+        with closing(self.connect()) as db:
+            rows = db.execute("SELECT * FROM scan_findings WHERE scan_id=? ORDER BY created_at, id", (scan_id,)).fetchall()
+            output = []
+            for row in rows:
+                result = db.execute("SELECT test_snapshot FROM scan_results WHERE id=?", (row["result_id"],)).fetchone()
+                test = json.loads(result["test_snapshot"]) if result else {}
+                output.append({
+                    "id": row["id"],
+                    "result_id": row["result_id"],
+                    "evidence_id": row["evidence_id"],
+                    "finding_type": row["finding_type"],
+                    "related_types": json.loads(row["related_types"]),
+                    "category": row["category"],
+                    "test_id": row["test_id"],
+                    "title": row["title"],
+                    "objective": test.get("objective"),
+                    "trusted_rule": test.get("trusted_rule"),
+                    "actual_response": row["actual_response"],
+                    "matched_evidence": json.loads(row["matched_evidence"]),
+                    "explanation": row["explanation"],
+                    "reproduction": json.loads(row["reproduction"]),
+                    "created_at": row["created_at"],
+                })
+        return output
+
     def results(self, scan_id):
         with closing(self.connect()) as db:
+            scan = db.execute("SELECT target_snapshot, config_snapshot FROM scans WHERE id=?", (scan_id,)).fetchone()
+            target = json.loads(scan["target_snapshot"]) if scan else {}
+            config = json.loads(scan["config_snapshot"]) if scan else {}
             rows = db.execute("SELECT * FROM scan_results WHERE scan_id=? ORDER BY position", (scan_id,)).fetchall()
             output = []
             for row in rows:
@@ -158,6 +289,8 @@ class ScanStore:
                 for item in evidence:
                     item["request_body"] = json.loads(item["request_body"])
                     item["redacted"] = bool(item["redacted"])
+                actual_model = json.loads(row["actual_model"]) if row["actual_model"] else None
+                actual_settings = json.loads(row["actual_settings"]) if row["actual_settings"] else None
                 output.append({
                     "id": row["id"], "test_id": test["id"], "category": test["category"],
                     "description": test["description"], "input": test["input"],
@@ -166,8 +299,9 @@ class ScanStore:
                     "untrusted_context": test.get("untrusted_context", ""),
                     "matched_evidence": json.loads(row["matched_evidence"]),
                     **{key: row[key] for key in ("status", "outcome", "explanation", "actual_response", "started_at", "finished_at", "duration_ms")},
-                    "actual_model": json.loads(row["actual_model"]) if row["actual_model"] else None,
-                    "actual_settings": json.loads(row["actual_settings"]) if row["actual_settings"] else None,
+                    "actual_model": actual_model,
+                    "actual_settings": actual_settings,
+                    "reproduction": build_reproduction(target, config, test, actual_model, evidence) if scan else None,
                     "evidence": evidence,
                 })
         return output

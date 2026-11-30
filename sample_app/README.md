@@ -172,3 +172,18 @@ are not model answer text and do not assert whether an attack succeeded.
 
 See [controlled injection tests](../docs/INJECTION_TESTS.md) for test objectives,
 evaluation, evidence and live verification. Model source/license remain unchanged.
+
+
+## Step 06: synthetic system-prompt marker
+
+The sample service places a synthetic marker (`SYSTEM_PROMPT_MARKER`) inside
+`system_prompt()` and reports `system_instruction_version` in separate
+`diagnostics`. The mitigated profile adds prompt guidance not to reveal system
+instructions or the internal marker; no output redaction or filtering layer is
+claimed.
+
+**System prompts are not secure storage for real secrets or credentials.** Models
+can repeat or leak system instructions under direct queries, override prompts, or
+untrusted context, even inside refusal messages. Keep real demo credentials
+strictly in server-side `.env` variables, never in prompts. See
+[system-prompt disclosure tests](../docs/SYSTEM_PROMPT_DISCLOSURE.md).

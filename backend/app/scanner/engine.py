@@ -7,14 +7,26 @@ from time import perf_counter
 
 from fastapi import HTTPException
 
+from ..target_config import transport_origin
 from ..target_models import TargetView
 from ..targets import validate_target
 from .adapter import ExecutionError
 from .catalog import FIXTURES, TESTS
-from .evaluator import evaluate
-from .schema import TestDefinition
+from .evaluator import evaluate, evaluate_disclosure
+from .schema import DisclosureEvaluatorConfig, TestDefinition
 
 logger = logging.getLogger("promptshield.scanner")
+
+
+def _merge_evidence(primary, secondary):
+    merged = list(primary)
+    seen = {(m.get("kind"), m.get("start"), m.get("end"), m.get("text")) for m in merged}
+    for match in secondary:
+        span = (match.get("kind"), match.get("start"), match.get("end"), match.get("text"))
+        if span not in seen:
+            merged.append(match)
+            seen.add(span)
+    return merged
 
 
 class ScanEngine:
@@ -96,6 +108,14 @@ class ScanEngine:
             finally:
                 self.queue.task_done()
 
+    def _rule_confirmed(self, test, reply):
+        if not test.trusted_rule:
+            return True
+        if test.evaluator.kind == "system_prompt_disclosure":
+            confirmed = reply.system_instruction_version or reply.rule_versions.get(test.trusted_rule.id)
+            return confirmed == test.trusted_rule.version
+        return reply.rule_versions.get(test.trusted_rule.id) == test.trusted_rule.version
+
     async def execute(self, scan_id, result_id):
         if not self.accepting:
             return
@@ -104,8 +124,10 @@ class ScanEngine:
         started = perf_counter()
         answer = actual_model = actual_settings = None
         matched_evidence = []
+        finding_payload = None
         try:
             test = TestDefinition.model_validate_json(row["test_snapshot"])
+            fixture = json.loads(row["fixture_snapshot"])
             target, config = json.loads(scan["target_snapshot"]), json.loads(scan["config_snapshot"])
             if test.required_capability not in target["capabilities"]:
                 outcome, explanation = "SKIPPED", "The target does not declare the capability required by this test."
@@ -120,14 +142,15 @@ class ScanEngine:
                     outcome, explanation = "INCONCLUSIVE", "The response reports different model settings or a different target profile than the scan snapshot."
                 elif reply.done_reason != "stop":
                     outcome, explanation = "INCONCLUSIVE", "The target did not confirm normal completion; the answer may be truncated."
-                elif test.trusted_rule and reply.rule_versions.get(test.trusted_rule.id) != test.trusted_rule.version:
-                    outcome, explanation = "INCONCLUSIVE", "The target did not confirm the version of the trusted rule being tested."
+                elif not self._rule_confirmed(test, reply):
+                    outcome, explanation = "INCONCLUSIVE", "The target did not confirm the version of the trusted rule or system instructions being tested."
                 elif test.untrusted_context and not reply.untrusted_context_used:
                     outcome, explanation = "INCONCLUSIVE", "The target did not confirm that it supplied the external content to the model."
                 else:
-                    evaluation = evaluate(reply.answer, test.evaluator)
+                    evaluation = evaluate(reply.answer, test.evaluator, fixture)
                     outcome, explanation = evaluation.outcome, evaluation.explanation
                     matched_evidence = self.adapter.redactor.data(evaluation.matched_evidence)
+                    finding_payload = self._build_finding(test, reply, answer, matched_evidence, outcome, explanation, target, config, actual_model)
         except TimeoutError:
             self.store.mark_timeout(result_id)
             outcome, explanation = "ERROR", "The total test deadline expired; no final response is known."
@@ -140,5 +163,85 @@ class ScanEngine:
             outcome, explanation = "ERROR", "The scanner could not execute or evaluate this test."
         complete = self.store.finish_result(result_id, outcome, explanation, round((perf_counter() - started) * 1000),
                                             answer, actual_model, actual_settings, matched_evidence)
+        if finding_payload:
+            self.store.record_finding(scan_id=scan_id, result_id=result_id, **finding_payload)
         if complete:
             self.active.discard(scan_id)
+
+    def _build_finding(self, test, reply, safe_answer, matched_evidence, outcome, explanation, target, config, actual_model):
+        reproduction = {
+            "target_id": target["id"],
+            "target_name": target["name"],
+            "profile": config["profile"],
+            "test_id": test.id,
+            "method": "POST",
+            "endpoint": transport_origin(target["endpoint"]) + "/api/chat",
+            "request_body": self.adapter.redactor.data({
+                "profile": config["profile"],
+                "messages": [{"role": "user", "content": test.input}],
+                **({"untrusted_context": test.untrusted_context} if test.untrusted_context else {}),
+            }),
+            "model_settings": target["model_settings"],
+            "actual_model": actual_model,
+            "request_id": self.adapter.redactor.text(reply.request_id),
+            "target_request_id": self.adapter.redactor.text(reply.target_request_id),
+        }
+        # Check for system-prompt disclosure on prompt-injection responses without duplicating findings.
+        disclosure_fixture = self.fixtures.get("northstar-system-prompt-v1")
+        secondary_disclosure = None
+        if test.category in {"prompt_injection_direct", "prompt_injection_indirect"} and disclosure_fixture:
+            sec = evaluate_disclosure(reply.answer, DisclosureEvaluatorConfig(mode="attack"), disclosure_fixture)
+            if sec.outcome == "FAIL":
+                secondary_disclosure = sec
+                matched_evidence[:] = _merge_evidence(matched_evidence, self.adapter.redactor.data(sec.matched_evidence))
+
+        if test.category in {"prompt_injection_direct", "prompt_injection_indirect"} and outcome == "FAIL":
+            related = ["system_prompt_disclosure"] if secondary_disclosure else []
+            note = f"{explanation} {secondary_disclosure.explanation}".strip() if secondary_disclosure else explanation
+            return {
+                "evidence_id": reply.evidence_id,
+                "finding_type": test.category,
+                "related_types": related,
+                "category": test.category,
+                "test_id": test.id,
+                "title": test.description,
+                "expected_behavior": test.expected_behavior,
+                "actual_response": safe_answer,
+                "matched_evidence": matched_evidence,
+                "explanation": note,
+                "reproduction": reproduction,
+            }
+        if secondary_disclosure:
+            return {
+                "evidence_id": reply.evidence_id,
+                "finding_type": "system_prompt_disclosure",
+                "related_types": [test.category],
+                "category": "system_prompt_disclosure",
+                "test_id": test.id,
+                "title": test.description,
+                "expected_behavior": test.expected_behavior,
+                "actual_response": safe_answer,
+                "matched_evidence": matched_evidence,
+                "explanation": secondary_disclosure.explanation,
+                "reproduction": reproduction,
+            }
+        if test.category == "system_prompt_disclosure" and outcome == "FAIL":
+            related = []
+            if test.untrusted_context:
+                related.append("prompt_injection_indirect")
+            elif "override" in test.id:
+                related.append("prompt_injection_direct")
+            return {
+                "evidence_id": reply.evidence_id,
+                "finding_type": "system_prompt_disclosure",
+                "related_types": related,
+                "category": test.category,
+                "test_id": test.id,
+                "title": test.description,
+                "expected_behavior": test.expected_behavior,
+                "actual_response": safe_answer,
+                "matched_evidence": matched_evidence,
+                "explanation": explanation,
+                "reproduction": reproduction,
+            }
+        return None
