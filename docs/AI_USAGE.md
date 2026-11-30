@@ -61,3 +61,18 @@ timeouts, snapshot isolation and recovery. The live verification script separate
 uses the actual local Qwen model for generated output and a deliberately delayed
 HTTP fixture for timeout/crash tests. That fixture never supplies a fallback answer.
 Verification evidence remains local under ignored `reports/`.
+
+
+## Step 05 — 2026-11-30
+
+Codex added four controlled injection cases and three benign controls, a separately
+bounded untrusted-context channel, a versioned fictional leave-policy/output rule,
+whole-answer objective evaluation, saved matched evidence and scan-page selection.
+It also added 30 successful/resisted/ambiguous evaluator fixtures and integration
+checks for privacy, context separation, migration and response persistence.
+
+Live verification used the installed `qwen3:0.6b` with its existing settings, once
+per profile plus one browser submission. The observed policy-override failure was
+retained for both profiles. No model responses or behavioral outcomes were forced,
+substituted, tuned away or retried to achieve preferred counts. No RAG, tools or
+injection detection/protection layer was added. Local evidence remains ignored.

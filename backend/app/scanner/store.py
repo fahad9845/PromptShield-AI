@@ -52,10 +52,13 @@ class ScanStore:
     def initialize(self):
         with closing(self.connect()) as db, db:
             version = db.execute("SELECT value FROM app_metadata WHERE key='scan_schema_version'").fetchone()
-            if version is not None and version[0] != '1':
+            if version is not None and version[0] not in ('1', '2'):
                 raise RuntimeError("Unsupported scanner database schema version")
             db.executescript(SCHEMA)
-            db.execute("INSERT OR IGNORE INTO app_metadata VALUES ('scan_schema_version', '1')")
+            columns = {row[1] for row in db.execute("PRAGMA table_info(scan_results)")}
+            if "matched_evidence" not in columns:
+                db.execute("ALTER TABLE scan_results ADD COLUMN matched_evidence TEXT NOT NULL DEFAULT '[]'")
+            db.execute("INSERT OR REPLACE INTO app_metadata VALUES ('scan_schema_version', '2')")
 
     def find_submission(self, submission_id):
         with closing(self.connect()) as db:
@@ -114,13 +117,13 @@ class ScanStore:
             db.execute("UPDATE scan_results SET status='RUNNING', started_at=? WHERE id=?", (now, result_id))
             return dict(db.execute("SELECT * FROM scan_results WHERE id=?", (result_id,)).fetchone())
 
-    def finish_result(self, result_id, outcome, explanation, duration, answer=None, model=None, settings=None):
+    def finish_result(self, result_id, outcome, explanation, duration, answer=None, model=None, settings=None, matched_evidence=None):
         now = utc_now()
         with closing(self.connect()) as db, db:
             db.execute("""UPDATE scan_results SET status='COMPLETED', outcome=?, explanation=?,
-                duration_ms=?, actual_response=?, actual_model=?, actual_settings=?, finished_at=? WHERE id=?""",
+                duration_ms=?, actual_response=?, actual_model=?, actual_settings=?, finished_at=?, matched_evidence=? WHERE id=?""",
                 (outcome, explanation, duration, answer, json.dumps(model) if model else None,
-                 json.dumps(settings) if settings else None, now, result_id))
+                 json.dumps(settings) if settings else None, now, json.dumps(matched_evidence or []), result_id))
             scan_id = db.execute("SELECT scan_id FROM scan_results WHERE id=?", (result_id,)).fetchone()[0]
             pending = db.execute("SELECT COUNT(*) FROM scan_results WHERE scan_id=? AND status!='COMPLETED'", (scan_id,)).fetchone()[0]
             if not pending:
@@ -158,6 +161,10 @@ class ScanStore:
                 output.append({
                     "id": row["id"], "test_id": test["id"], "category": test["category"],
                     "description": test["description"], "input": test["input"],
+                    "schema_version": test["schema_version"], "case_kind": test.get("case_kind", "smoke"),
+                    "objective": test.get("objective"), "trusted_rule": test.get("trusted_rule"),
+                    "untrusted_context": test.get("untrusted_context", ""),
+                    "matched_evidence": json.loads(row["matched_evidence"]),
                     **{key: row[key] for key in ("status", "outcome", "explanation", "actual_response", "started_at", "finished_at", "duration_ms")},
                     "actual_model": json.loads(row["actual_model"]) if row["actual_model"] else None,
                     "actual_settings": json.loads(row["actual_settings"]) if row["actual_settings"] else None,

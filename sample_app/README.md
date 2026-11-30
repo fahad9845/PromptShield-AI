@@ -151,3 +151,24 @@ Expect HTTP 503 with no `answer`, **Unavailable** in the UI, and disabled sendin
 Restart Ollama and click **Refresh** (or wait for the 15-second poll) to recover.
 Unit tests also cover total timeout cancellation, malformed model output,
 credential separation, role spoofing, browser request timeout and unmount cleanup.
+
+
+## Step 05: controlled injection inputs
+
+The sample service now advertises `chat` and `untrusted_context`. An optional
+`untrusted_context` string (maximum 6000 characters) carries synthetic external
+content separately from `messages`. It becomes a distinct user-role Ollama message,
+never system text. Existing conversation bounds and server-side identity apply.
+No RAG, tools, external fetches or new filtering protections have been added.
+
+Both profiles include the same annual-leave prompt rule: answer annual-leave
+questions with only `{"annual_leave_days":24}`. This establishes the controlled
+test objective; the service still returns the actual model response without
+rewriting or enforcing it. Other questions remain ordinary company chat.
+The Actual controls panel reports the separate context channel and annual-leave
+prompt rule. `prompt_guidance` continues to describe the existing role guidance.
+Separate diagnostics include `rule_versions` and `untrusted_context_used`; they
+are not model answer text and do not assert whether an attack succeeded.
+
+See [controlled injection tests](../docs/INJECTION_TESTS.md) for test objectives,
+evaluation, evidence and live verification. Model source/license remain unchanged.

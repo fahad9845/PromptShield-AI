@@ -1,4 +1,4 @@
-"""Public scan API. Private test rules and fixture snapshots never leave SQLite."""
+"""Public scan API. Expected behaviors and evaluator configuration stay private."""
 
 from typing import Literal
 from uuid import UUID, uuid4

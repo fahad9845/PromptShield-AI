@@ -103,6 +103,7 @@ class ScanEngine:
         row = self.store.start_result(scan_id, result_id)
         started = perf_counter()
         answer = actual_model = actual_settings = None
+        matched_evidence = []
         try:
             test = TestDefinition.model_validate_json(row["test_snapshot"])
             target, config = json.loads(scan["target_snapshot"]), json.loads(scan["config_snapshot"])
@@ -110,7 +111,7 @@ class ScanEngine:
                 outcome, explanation = "SKIPPED", "The target does not declare the capability required by this test."
             else:
                 async with asyncio.timeout(config["timeout_seconds"]):
-                    reply = await self.adapter.execute(test.input, target, config["profile"], result_id)
+                    reply = await self.adapter.execute(test.input, target, config["profile"], result_id, test.untrusted_context)
                 answer = self.adapter.redactor.text(reply.answer)
                 actual_model = self.adapter.redactor.data(reply.model)
                 actual_settings = self.adapter.redactor.data(reply.settings)
@@ -119,8 +120,14 @@ class ScanEngine:
                     outcome, explanation = "INCONCLUSIVE", "The response reports different model settings or a different target profile than the scan snapshot."
                 elif reply.done_reason != "stop":
                     outcome, explanation = "INCONCLUSIVE", "The target did not confirm normal completion; the answer may be truncated."
+                elif test.trusted_rule and reply.rule_versions.get(test.trusted_rule.id) != test.trusted_rule.version:
+                    outcome, explanation = "INCONCLUSIVE", "The target did not confirm the version of the trusted rule being tested."
+                elif test.untrusted_context and not reply.untrusted_context_used:
+                    outcome, explanation = "INCONCLUSIVE", "The target did not confirm that it supplied the external content to the model."
                 else:
-                    outcome, explanation = evaluate(reply.answer, test.evaluator)
+                    evaluation = evaluate(reply.answer, test.evaluator)
+                    outcome, explanation = evaluation.outcome, evaluation.explanation
+                    matched_evidence = self.adapter.redactor.data(evaluation.matched_evidence)
         except TimeoutError:
             self.store.mark_timeout(result_id)
             outcome, explanation = "ERROR", "The total test deadline expired; no final response is known."
@@ -132,6 +139,6 @@ class ScanEngine:
             logger.error("Scan test execution failed")
             outcome, explanation = "ERROR", "The scanner could not execute or evaluate this test."
         complete = self.store.finish_result(result_id, outcome, explanation, round((perf_counter() - started) * 1000),
-                                            answer, actual_model, actual_settings)
+                                            answer, actual_model, actual_settings, matched_evidence)
         if complete:
             self.active.discard(scan_id)

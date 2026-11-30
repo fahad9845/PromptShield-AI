@@ -8,7 +8,7 @@ from time import perf_counter
 from uuid import uuid4
 
 import httpx
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from ..target_config import transport_origin
 from ..target_models import RemoteSettings, TargetInput
@@ -26,6 +26,8 @@ class Diagnostics(BaseModel):
     profile: str
     settings: RemoteSettings
     done_reason: str | None = None
+    rule_versions: dict[str, str] = Field(default_factory=dict)
+    untrusted_context_used: StrictBool = False
 
 
 class ChatReply(BaseModel):
@@ -40,6 +42,8 @@ class AdapterReply:
     settings: dict
     profile: str
     done_reason: str | None
+    rule_versions: dict
+    untrusted_context_used: bool
 
 
 class Redactor:
@@ -87,13 +91,15 @@ class CompanyChatAdapter:
         self.settings, self.client, self.store = settings, client, store
         self.redactor = Redactor(settings)
 
-    async def execute(self, input_text, target, profile, result_id):
+    async def execute(self, input_text, target, profile, result_id, untrusted_context=""):
         body = TargetInput.model_validate({key: target[key] for key in TargetInput.model_fields})
         validate_target(body, self.settings)
         credential = self.settings.target_credentials[body.credential_ref]
         endpoint = transport_origin(body.endpoint) + "/api/chat"
         # Explicit construction is the privacy boundary: no definition/fixture/evaluator is serialized.
         payload = {"profile": profile, "messages": [{"role": "user", "content": input_text}]}
+        if untrusted_context:
+            payload["untrusted_context"] = untrusted_context
         request_id = uuid4().hex
         evidence_id = self.store.start_evidence(result_id, request_id, endpoint, self.redactor.data(payload))
         raw, status, target_request_id, error_code = None, None, None, None
@@ -123,7 +129,8 @@ class CompanyChatAdapter:
             diagnostics = reply.diagnostics
             target_request_id = target_request_id or diagnostics.request_id
             return AdapterReply(reply.answer, {"name": diagnostics.model, "digest": diagnostics.digest},
-                                diagnostics.settings.model_dump(), diagnostics.profile, diagnostics.done_reason)
+                                diagnostics.settings.model_dump(), diagnostics.profile, diagnostics.done_reason,
+                                diagnostics.rule_versions, diagnostics.untrusted_context_used)
         except asyncio.CancelledError:
             error_code = "INTERRUPTED"
             raise

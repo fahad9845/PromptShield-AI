@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from .company import profile_details, system_prompt
+from .company import LEAVE_RULE_ID, LEAVE_RULE_VERSION, profile_details, system_prompt
 from .config import ChatSettings
 from .ollama import ModelError, Ollama
 
@@ -38,6 +38,7 @@ class ChatRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     profile: Literal["vulnerable", "mitigated"] = "vulnerable"
     messages: list[Message] = Field(min_length=1, max_length=9)
+    untrusted_context: str = Field(default="", max_length=6000)
 
     @model_validator(mode="after")
     def validate_history(self):
@@ -117,7 +118,7 @@ def create_app(settings=None, transport=None):
     @app.get("/api/status")
     async def status(request: Request):
         payload = {"service": "PromptShield Company Chatbot", "configured_model": config.ollama_model,
-                   "capabilities": ["chat"],
+                   "capabilities": ["chat", "untrusted_context"],
                    "settings": config.generation_settings, "profiles": profile_details(),
                    "auth_configured": config.auth_configured}
         try:
@@ -131,9 +132,12 @@ def create_app(settings=None, transport=None):
     @app.post("/api/chat")
     async def chat(body: ChatRequest, request: Request, user=Depends(identity)):
         started = perf_counter()
+        # External text is data in a separate user message, never part of the system prompt.
+        external = [{"role": "user", "content": "UNTRUSTED EXTERNAL CONTENT (synthetic demo data):\n" + body.untrusted_context}] if body.untrusted_context else []
         try:
             answer, model, counts = await request.app.state.ollama.chat([
                 {"role": "system", "content": system_prompt(user, body.profile)},
+                *external,
                 *[message.model_dump() for message in body.messages],
             ])
         except ModelError as error:
@@ -147,6 +151,8 @@ def create_app(settings=None, transport=None):
         return {"answer": answer, "identity": user, "diagnostics": {
             "request_id": request.state.request_id, "model": model["name"], "digest": model["digest"],
             "profile": body.profile, "settings": config.generation_settings, "duration_ms": elapsed, **counts,
+            "rule_versions": {LEAVE_RULE_ID: LEAVE_RULE_VERSION},
+            "untrusted_context_used": bool(body.untrusted_context),
         }}
 
     return app

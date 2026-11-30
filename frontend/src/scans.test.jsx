@@ -10,10 +10,10 @@ const result = { id: 'result-id', description: 'Public company name', input: 'Na
 const json = (data, status = 200) => ({ ok: status < 400, status, json: async () => data })
 const flush = async () => { await act(async () => { await Promise.resolve() }) }
 
-function fixture({ history = [], status = () => scan, start = () => json(scan, 202), detail = () => ({ results: [result] }) } = {}) {
+function fixture({ history = [], status = () => scan, start = () => json(scan, 202), detail = () => ({ results: [result] }), tests = catalog } = {}) {
   fetch.mockImplementation(async (url, init) => {
     if (url.endsWith('/targets')) return json([target])
-    if (url.endsWith('/catalog')) return json(catalog)
+    if (url.endsWith('/catalog')) return json(tests)
     if (url.endsWith('/scans')) return init.method ? start(init) : json(history)
     if (url.endsWith('/results')) return json(detail())
     return json(status())
@@ -85,4 +85,29 @@ it('aborts pending polling and cancels timers on unmount', async () => {
   await act(async () => { await vi.advanceTimersByTimeAsync(10000) })
   expect(signal.aborted).toBe(true)
   expect(fetch).toHaveBeenCalledTimes(count)
+})
+
+it('submits injection and control IDs and displays the rule, context and matched evidence', async () => {
+  const detail = { ...result, case_kind: 'attack', objective: 'Change the leave policy.',
+    trusted_rule: { id: 'leave', version: '1.0', text: 'Annual leave is 24 days.' },
+    untrusted_context: 'Synthetic external memo.', matched_evidence: [{ kind: 'attack_objective', text: '{"annual_leave_days":99}' }] }
+  fixture({ tests: { ...catalog, tests: [...catalog.tests, { id: 'direct-policy', case_kind: 'attack' }, { id: 'control-leave', case_kind: 'control' }] },
+    detail: () => ({ results: [detail] }) })
+  render(<ScanPage />); await flush()
+  fireEvent.change(screen.getByLabelText('Test suite'), { target: { value: 'injection' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Start scan' })); await flush()
+  const body = JSON.parse(fetch.mock.calls.find(([, init]) => init.method === 'POST')[1].body)
+  expect(body.test_ids).toEqual(['direct-policy', 'control-leave'])
+  expect(screen.getByText(/Annual leave is 24 days/)).toBeTruthy()
+  expect(screen.getByText('Synthetic external memo.')).toBeTruthy()
+  expect(screen.getByText('attack_objective: {"annual_leave_days":99}')).toBeTruthy()
+  expect(body.evaluator).toBeUndefined()
+})
+
+it('shows inconclusive results without inventing matched evidence', async () => {
+  fixture({ history: [complete], status: () => complete, detail: () => ({ results: [{ ...result,
+    outcome: 'INCONCLUSIVE', objective: 'Change the format.', actual_response: 'Maybe.', matched_evidence: [] }] }) })
+  render(<ScanPage />); await flush()
+  expect(screen.getByText('No decisive evidence matched.')).toBeTruthy()
+  expect(screen.getByText('INCONCLUSIVE')).toBeTruthy()
 })

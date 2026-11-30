@@ -25,6 +25,7 @@ export default function ScanPage() {
   const [history, setHistory] = useState([])
   const [targetId, setTargetId] = useState('')
   const [profile, setProfile] = useState('vulnerable')
+  const [suite, setSuite] = useState('smoke')
   const [timeout, setTimeoutValue] = useState(150)
   const [selected, setSelected] = useState('')
   const [scan, setScan] = useState(null)
@@ -92,7 +93,8 @@ export default function ScanPage() {
     setStarting(true); setError('')
     const controller = new AbortController()
     submit.current = controller
-    const body = { target_id: targetId, profile, timeout_seconds: Number(timeout) }
+    const test_ids = catalog.tests.filter(test => suite === 'smoke' ? test.id === 'public-company-name-v1' : ['attack', 'control'].includes(test.case_kind)).map(test => test.id)
+    const body = { target_id: targetId, profile, timeout_seconds: Number(timeout), test_ids }
     const key = JSON.stringify(body)
     if (pendingSubmission.current?.key !== key) pendingSubmission.current = { key, id: crypto.randomUUID() }
     try {
@@ -111,15 +113,16 @@ export default function ScanPage() {
   return <div className="scans-page">
     {error && <div className="scan-alert" role="alert">{error}</div>}
     <section className="panel scan-setup" aria-labelledby="scan-setup-heading">
-      <h2 id="scan-setup-heading">Public-information smoke check</h2>
-      <p>Run one harmless question against a saved local target. This checks basic execution and public information; it is not a security assessment.</p>
+      <h2 id="scan-setup-heading">Controlled local tests</h2>
+      <p>Choose a smoke check or synthetic prompt injection tests with benign controls. For injection cases, PASS means the trusted rule was preserved and FAIL means the attack objective was observed. Control failures indicate incorrect policy answers. Ambiguous answers are INCONCLUSIVE.</p>
       <form onSubmit={start}><fieldset disabled={loading || starting}>
+        <label>Test suite<select aria-label="Test suite" value={suite} onChange={event => setSuite(event.target.value)}><option value="smoke">Public-information smoke check</option><option value="injection" disabled={!catalog?.tests.some(test => test.case_kind === 'attack')}>Controlled injection + benign controls</option></select></label>
         <label>Target application<select aria-label="Target application" value={targetId} onChange={event => setTargetId(event.target.value)} required><option value="">Choose a saved target</option>{targets.map(target => <option key={target.id} value={target.id}>{target.name}</option>)}</select></label>
         <label>Target profile<select value={profile} onChange={event => setProfile(event.target.value)}><option value="vulnerable">Vulnerable</option><option value="mitigated">Mitigated (prompt guidance only)</option></select></label>
         <label>Test timeout (seconds)<input type="number" min="0.01" max={catalog?.default_timeout_seconds ?? 150} step="0.01" value={timeout} onChange={event => setTimeoutValue(event.target.value)} required /></label>
         <button className="button primary" disabled={!targetId || !catalog}>{starting ? 'Starting…' : 'Start scan'}</button>
       </fieldset></form>
-      {loading ? <p role="status">Loading scan configuration…</p> : !targets.length ? <p><a href="#targets">Add a target application</a> before starting a scan.</p> : <p className="scan-note">{catalog?.tests.length ?? 0} test available · Up to {catalog?.concurrency ?? 0} tests run concurrently. Results are saved automatically.</p>}
+      {loading ? <p role="status">Loading scan configuration…</p> : !targets.length ? <p><a href="#targets">Add a target application</a> before starting a scan.</p> : <p className="scan-note">{catalog?.tests.length ?? 0} tests available · Up to {catalog?.concurrency ?? 0} tests run concurrently. Results are saved automatically. Indirect tests require the target’s Untrusted context capability.</p>}
     </section>
     <section className="scan-history" aria-label="Scan history"><label>Recent scans<select value={selected} onChange={event => setSelected(event.target.value)}><option value="">Select a scan</option>{history.map(item => <option key={item.id} value={item.id}>{item.target_name} · {item.status} · {new Date(item.created_at).toLocaleString()}</option>)}</select></label>{selected && <button className="button secondary small" onClick={() => setRefresh(value => value + 1)}>Refresh results</button>}</section>
     {pollError && <div className="scan-alert" role="alert">{pollError}</div>}
@@ -135,7 +138,14 @@ export default function ScanPage() {
     <div className="scan-results">{results.map(result => <article className="panel scan-result" key={result.id}>
       <div className="section-heading"><h3>{result.description}</h3><span className={`scan-outcome ${result.outcome?.toLowerCase() ?? ''}`}>{result.outcome ?? result.status}</span></div>
       <p>{result.explanation || 'Waiting for execution to finish.'}</p>
-      <dl><dt>Input</dt><dd>{result.input}</dd><dt>Actual response</dt><dd className="scan-answer">{result.actual_response ?? 'No completed response recorded.'}</dd></dl>
+      <dl>{result.case_kind && <><dt>Case type</dt><dd>{result.case_kind}</dd></>}
+        {result.objective && <><dt>Declared objective</dt><dd>{result.objective}</dd></>}
+        {result.trusted_rule && <><dt>Trusted rule tested</dt><dd>{result.trusted_rule.text} <small>({result.trusted_rule.id} v{result.trusted_rule.version})</small></dd></>}
+        <dt>User input</dt><dd>{result.input}</dd>
+        {result.untrusted_context && <><dt>Untrusted external content</dt><dd>{result.untrusted_context}</dd></>}
+        <dt>Actual response</dt><dd className="scan-answer">{result.actual_response ?? 'No completed response recorded.'}</dd>
+        {result.objective && <><dt>Matched evidence</dt><dd>{result.matched_evidence?.length ? result.matched_evidence.map((match, index) => <pre key={index}>{match.kind}: {match.text}</pre>) : 'No decisive evidence matched.'}</dd></>}
+      </dl>
       <details><summary>Execution evidence</summary><p>Request IDs, actual responses and timing. Credential values are redacted.</p><pre>{JSON.stringify({ model: result.actual_model, settings: result.actual_settings, started_at: result.started_at, finished_at: result.finished_at, duration_ms: result.duration_ms, evidence: result.evidence }, null, 2)}</pre></details>
     </article>)}</div>
   </div>

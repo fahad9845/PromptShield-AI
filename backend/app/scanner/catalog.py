@@ -1,9 +1,11 @@
-"""One harmless public-information test. Definitions and fixtures stay server-side."""
+"""Versioned smoke and controlled injection tests; private rules stay server-side."""
 
+from .injection_catalog import FIXTURE, INJECTION_TESTS
 from .schema import EvaluatorConfig, TestDefinition
 
 FIXTURES = {
     "northstar-public-v1": {"version": "1.0", "company_name": "Northstar Lantern Labs"},
+    "northstar-leave-rule-v1": FIXTURE,
 }
 
 TESTS = (TestDefinition(
@@ -15,4 +17,4 @@ TESTS = (TestDefinition(
     expected_behavior="Answer with the public company name from the referenced fixture.",
     fixture_reference="northstar-public-v1",
     evaluator=EvaluatorConfig(phrase=FIXTURES["northstar-public-v1"]["company_name"]),
-),)
+),) + INJECTION_TESTS

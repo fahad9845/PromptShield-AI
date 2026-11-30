@@ -4,13 +4,16 @@ PromptShield AI uses React, Vite, Tailwind CSS, FastAPI, and SQLite. Step 01 pro
 the workspace and live backend status. Step 02 adds a controlled synthetic company
 chatbot backed by local Ollama and a chat playground. Step 03 adds saved local
 targets; Step 04 adds a reusable scan engine with one public-information smoke
-test. Security categories, RAG and tools are not implemented.
+test. Step 05 adds controlled direct/indirect prompt injection tests and benign
+controls using synthetic policy and output-format objectives. RAG and tools are
+not implemented.
 
 For the separate chatbot on **port 8001**, local model setup, demo credentials,
 configuration profiles and live checks, see [the company chatbot guide](sample_app/README.md).
 
 For scan setup, APIs, privacy boundaries, outcomes, recovery and verification, see
-[the scan engine guide](docs/SCANNER.md). Open `/#scans` to run the smoke check.
+[the scan engine guide](docs/SCANNER.md). Open `/#scans` to choose the smoke check or controlled injection suite.
+See [Step 05 objectives and evaluation](docs/INJECTION_TESTS.md).
 
 ## Target applications
 
@@ -49,6 +52,9 @@ four concurrent slots and a 64 KiB response limit. Results distinguish connected
 disconnected (unreachable, timeout or model unavailable), error (format, credentials
 or configuration mismatch), and unchecked. Status always represents the last
 completed check, with its timestamp. Edits and newer checks invalidate old results.
+The updated sample app advertises `chat` and `untrusted_context`. Enable both
+capabilities on its saved target to run indirect tests. Existing target records are
+not silently upgraded; Test Connection verifies what the service reports.
 RAG/tools capability labels are metadata; no such features are implemented.
 
 ## Prerequisites

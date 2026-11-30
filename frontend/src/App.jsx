@@ -88,9 +88,9 @@ export default function App() {
 
           <div className="content-grid"><ConnectionPanel health={health} /><section className="panel foundation-panel" aria-labelledby="foundation-heading"><div className="section-heading"><h2 id="foundation-heading">{page === 'welcome' ? 'Inside your workspace' : 'Connection details'}</h2><Icon name="layers" /></div>{page === 'welcome' ? <><p className="section-description">The essentials are in place.</p><ul className="stack-list"><li><span className="stack-icon"><Icon name="code" /></span><div><h3>React interface</h3><p>Vite + Tailwind CSS</p></div><span className="stack-tag">Frontend</span></li><li><span className="stack-icon"><Icon name="terminal" /></span><div><h3>FastAPI service</h3><p>Health + configuration</p></div><span className="stack-tag">Backend</span></li><li><span className="stack-icon"><Icon name="database" /></span><div><h3>SQLite storage</h3><p>Local database foundation</p></div><span className="stack-tag">Data</span></li></ul></> : <><p className="section-description">The status reflects a real request to your API and a successful database read.</p><dl className="endpoint-details"><dt>Health endpoint</dt><dd><code>GET {HEALTH_URL}</code></dd><dt>Automatic refresh</dt><dd>Every 15 seconds</dd><dt>Request timeout</dt><dd>5 seconds</dd></dl></>}</section></div>
 
-          <div className="scope-note"><span className="scope-icon"><Icon name="info" /></span><p><strong>Local scan engine.</strong> Run one public-information smoke check from Scans. Security test categories, RAG, and tools are not implemented.</p><span className="scope-tag">STEP 04</span></div>
+          <div className="scope-note"><span className="scope-icon"><Icon name="info" /></span><p><strong>Local scan engine.</strong> Run controlled prompt injection tests and benign controls from Scans. RAG and tools are not implemented.</p><span className="scope-tag">STEP 05</span></div>
           </>}
-          <footer className="page-footer"><span>PromptShield AI <span className="footer-dot">·</span> A foundation for safer interactions</span><span>Step 04 / Scan engine</span></footer>
+          <footer className="page-footer"><span>PromptShield AI <span className="footer-dot">·</span> A foundation for safer interactions</span><span>Step 05 / Controlled injection tests</span></footer>
         </main>
       </div>
     </div>

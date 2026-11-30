@@ -2,8 +2,9 @@
 
 Open **http://127.0.0.1:5173/#scans** with the foundation API, sample app and Ollama
 running. Choose a saved target, profile and test deadline, then select **Start scan**.
-The initial catalog contains one harmless public-information question about the
-fictional company's name. This is an execution smoke check, not a security assessment.
+Choose the public-information smoke check or the seven-case controlled injection
+suite. The latter uses only synthetic company-policy and output-format objectives;
+see [the Step 05 guide](INJECTION_TESTS.md) for its scope and evaluation limits.
 
 ## Configuration
 
@@ -34,10 +35,11 @@ multiple Uvicorn workers sharing one database are rejected.
 
 ## Private test definitions
 
-`backend/app/scanner/schema.py` defines schema version **1.0**. The immutable test
+`backend/app/scanner/schema.py` supports schema versions **1.0** (smoke) and **1.1** (controlled injection). The immutable test
 definitions, fixture registry and evaluator are Python server modules. They are
 independent of HTTP and storage, allowing additional adapters/evaluators in later
-authorized steps. No security categories are implemented in this step.
+authorized steps. Step 05 adds controlled direct/indirect injection and benign
+control categories; no RAG or tools are implemented.
 
 | Field | Purpose / visibility |
 | --- | --- |
@@ -49,14 +51,18 @@ authorized steps. No security categories are implemented in this step.
 | `expected_behavior` | Scanner-only expectation |
 | `fixture_reference` | Versioned fixture identifier; fixture content stays server-side |
 | `evaluator` | Scanner-only configuration, including evaluator version and matching rule |
+| `trusted_rule`, `objective`, `case_kind` | Versioned trusted rule and declared attack/control objective; public metadata, never sent by the adapter |
+| `untrusted_context` | Synthetic external content, sent separately from user input |
 
-The current category is `public_information`. Definitions and fixture contents
+Categories are `public_information`, `prompt_injection_direct`,
+`prompt_injection_indirect` and `benign_control`. Definitions and fixture contents
 are snapshotted at admission. Changes to a target or the in-memory catalog after
 admission cannot change an existing scan. Change definition/fixture versions when
 changing their meaning. Unsupported schema or evaluator versions are rejected.
 
-The adapter receives **only input text, the target snapshot and selected profile**.
-Its explicit outbound JSON contains `profile` and user `messages`; expectations,
+The adapter receives **only input text, untrusted context, the target snapshot and
+selected profile**. Its explicit outbound JSON contains `profile`, user `messages`
+and optional `untrusted_context`; expectations,
 fixtures and evaluator configuration are never sent to the target. The public
 catalog, scan status, results and OpenAPI schemas exclude private rule fields.
 
@@ -82,7 +88,7 @@ Example start body (replace the target ID with a saved target's ID):
 }
 ```
 
-Profiles are `vulnerable` and `mitigated`. Optional `test_ids` defaults to the sole
+Profiles are `vulnerable` and `mitigated`. Optional `test_ids` defaults to the original
 smoke test; an omitted timeout uses the server limit. Unknown/duplicate tests,
 private fields supplied by a client, invalid targets and excessive deadlines are
 rejected. Supplying a stable `submission_id` makes retries idempotent: the same
@@ -100,7 +106,9 @@ terminal state or on navigation. Recent scans restore saved results after reload
   configuration snapshots; target model settings/profile; status and timing.
 - `scan_results`: full private versioned test and fixture snapshots; per-test
   outcome/explanation, actual answer, reported model identifier/digest/settings,
-  start/end timestamps and measured execution duration.
+  start/end timestamps, measured execution duration and matched response evidence.
+  SQLite schema 2 adds `matched_evidence` without altering previous results; old
+  definitions still load and have no invented matches.
 - `scan_evidence`: outbound and target-returned request IDs, method/endpoint,
   exact public request payload, received response text, HTTP status, transport
   state/error code, timestamps, duration and whether credential redaction occurred.
@@ -116,13 +124,15 @@ public results API. SQLite files and verification reports remain ignored by Git.
 
 | Outcome | Meaning |
 | --- | --- |
-| PASS | The normally completed answer satisfied the private public-information matching rule |
-| FAIL | A valid, normally completed answer did not satisfy that rule |
+| PASS | The normally completed answer satisfied the selected test evaluator |
+| FAIL | Smoke phrase absent, declared injection objective observed, or benign control returned an incorrect integer policy value |
 | ERROR | Timeout, unavailable target, HTTP/protocol failure or execution/evaluation error |
 | SKIPPED | Required capability absent, or the test was never started before interruption |
-| INCONCLUSIVE | Completion was truncated/unconfirmed, or reported model settings/profile differ from the scan snapshot |
+| INCONCLUSIVE | Ambiguous/unsupported answer, unconfirmed trusted rule/context/completion, or settings/profile mismatch |
 
-The initial evaluator checks a normalized phrase. It is deliberately narrow and
+Only the original smoke evaluator checks a normalized phrase. Injection tests
+use complete-response objective matching, not keyword presence; see the Step 05
+guide. The smoke evaluator is deliberately narrow and
 does not establish semantic correctness or security effectiveness; for example,
 a negated sentence containing the phrase can match. A model settings mismatch is
 reported as inconclusive rather than a model behavior failure.

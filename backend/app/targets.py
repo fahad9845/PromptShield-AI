@@ -123,7 +123,7 @@ def target_options(request: Request):
             for name, credential in config.target_credentials.items()
             if credential.endpoint in config.target_allowed_origins
         ],
-        "capabilities": ["chat", "rag", "tools"],
+        "capabilities": ["chat", "untrusted_context", "rag", "tools"],
         "check_timeout_seconds": config.target_connection_timeout_seconds,
     }
 

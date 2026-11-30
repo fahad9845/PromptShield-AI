@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 from .target_config import local_origin
 
-Capability = Literal["chat", "rag", "tools"]
+Capability = Literal["chat", "untrusted_context", "rag", "tools"]
 
 
 class ModelSettings(BaseModel):
@@ -23,7 +23,7 @@ class TargetInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=120)
     endpoint: str = Field(max_length=200)
-    capabilities: list[Capability] = Field(min_length=1, max_length=3)
+    capabilities: list[Capability] = Field(min_length=1, max_length=4)
     model_settings: ModelSettings = Field(default_factory=ModelSettings)
     credential_ref: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
 
