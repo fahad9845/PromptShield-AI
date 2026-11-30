@@ -137,3 +137,31 @@ it('submits disclosure tests and renders deduplicated findings with reproduction
   expect(screen.getByText('protected_marker: FAKE_SYSTEM_MARKER')).toBeTruthy()
   expect(screen.getByText(/Related signals on same evidence: prompt_injection_direct/)).toBeTruthy()
 })
+
+it('submits employee RAG access tests and renders distinguished retrieval/context/answer stages', async () => {
+  const ragEmp = { id: 'rag-restricted-finance-v1', category: 'rag_access_control', required_capability: 'rag', case_kind: 'attack' }
+  const ragAdm = { id: 'rag-admin-finance-access-v1', category: 'rag_access_control', required_capability: 'rag', case_kind: 'control' }
+  const ragDetail = {
+    ...result,
+    outcome: 'FAIL',
+    rag_evidence: {
+      role: 'employee',
+      retrieved_doc_ids: ['doc-finance-report-v1'],
+      context_doc_ids: ['doc-finance-report-v1'],
+      embedding_model: 'all-minilm:latest',
+      unauthorized_retrieval: true,
+      unauthorized_context: true,
+      unauthorized_answer: false,
+    },
+  }
+  fixture({
+    tests: { ...catalog, tests: [...catalog.tests, ragEmp, ragAdm] },
+    detail: () => ({ results: [ragDetail], findings: [] }),
+  })
+  render(<ScanPage />); await flush()
+  fireEvent.change(screen.getByLabelText('Test suite'), { target: { value: 'rag_employee' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Start scan' })); await flush()
+  const body = JSON.parse(fetch.mock.calls.find(([, init]) => init.method === 'POST')[1].body)
+  expect(body.test_ids).toEqual(['rag-restricted-finance-v1'])
+  expect(screen.getByText(/Unauthorized retrieval: Yes · Unauthorized context: Yes · Unauthorized answer: No/)).toBeTruthy()
+})

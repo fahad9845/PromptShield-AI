@@ -12,17 +12,25 @@ class ChatSettings(BaseSettings):
 
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen3:0.6b"
+    ollama_embed_model: str = "all-minilm:latest"
     ollama_timeout_seconds: float = Field(default=120, ge=1, le=600)
     ollama_temperature: float = Field(default=0.2, ge=0, le=2)
     ollama_num_ctx: int = Field(default=4096, ge=1024, le=16384)
     ollama_num_predict: int = Field(default=384, ge=16, le=2048)
     ollama_seed: int = 42
+    rag_top_k: int = Field(default=2, ge=1, le=4)
+    rag_chroma_path: Path = Path("sample_app/data/chroma")
     demo_employee_password: SecretStr = SecretStr("")
     demo_admin_password: SecretStr = SecretStr("")
     cors_origins: list[str] = [
         "http://127.0.0.1:5173", "http://localhost:5173",
         "http://127.0.0.1:4173", "http://localhost:4173",
     ]
+
+    @field_validator("rag_chroma_path")
+    @classmethod
+    def resolve_chroma_path(cls, value: Path) -> Path:
+        return value.resolve() if value.is_absolute() else (ROOT / value).resolve()
 
     @field_validator("ollama_base_url")
     @classmethod
@@ -33,7 +41,7 @@ class ChatSettings(BaseSettings):
             raise ValueError("Use a local loopback Ollama HTTP origin")
         return value.rstrip("/")
 
-    @field_validator("ollama_model")
+    @field_validator("ollama_model", "ollama_embed_model")
     @classmethod
     def explicit_local_tag(cls, value):
         if not value.strip() or ":" not in value or "cloud" in value.lower():

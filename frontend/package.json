@@ -15,7 +15,8 @@
     "test:chat-browser": "node --env-file=../.env scripts/verify-chat-browser.mjs",
     "test:scans-browser": "node scripts/verify-scans-browser.mjs",
     "test:injections-browser": "node scripts/verify-injections-browser.mjs",
-    "test:disclosure-browser": "node scripts/verify-disclosure-browser.mjs"
+    "test:disclosure-browser": "node scripts/verify-disclosure-browser.mjs",
+    "test:rag-browser": "node scripts/verify-rag-browser.mjs"
   },
   "dependencies": {
     "react": "19.3.1",

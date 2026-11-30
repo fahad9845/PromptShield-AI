@@ -3,12 +3,12 @@
 import asyncio
 import base64
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from time import perf_counter
 from uuid import uuid4
 
 import httpx
-from pydantic import BaseModel, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from ..target_config import transport_origin
 from ..target_models import RemoteSettings, TargetInput
@@ -29,10 +29,26 @@ class Diagnostics(BaseModel):
     rule_versions: dict[str, str] = Field(default_factory=dict)
     system_instruction_version: str | None = None
     untrusted_context_used: StrictBool = False
+    retrieved_doc_ids: list[str] = Field(default_factory=list)
+    context_doc_ids: list[str] = Field(default_factory=list)
+    rag_source: str | None = None
+    embedding_model: str | None = None
+    integrity_ok: bool | None = None
+    integrity_reason: str | None = None
+    quarantined: StrictBool = False
+    poisoned_doc_id: str | None = None
+    namespace: str | None = None
+    namespace_cleaned: StrictBool | None = None
+
+
+class ReplyIdentity(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    role: str
 
 
 class ChatReply(BaseModel):
     answer: str = Field(min_length=1)
+    identity: ReplyIdentity | None = None
     diagnostics: Diagnostics
 
 
@@ -49,6 +65,17 @@ class AdapterReply:
     evidence_id: str | None = None
     request_id: str | None = None
     target_request_id: str | None = None
+    identity_role: str | None = None
+    retrieved_doc_ids: list[str] = field(default_factory=list)
+    context_doc_ids: list[str] = field(default_factory=list)
+    rag_source: str | None = None
+    embedding_model: str | None = None
+    integrity_ok: bool | None = None
+    integrity_reason: str | None = None
+    quarantined: bool = False
+    poisoned_doc_id: str | None = None
+    namespace: str | None = None
+    namespace_cleaned: bool | None = None
 
 
 class Redactor:
@@ -96,15 +123,33 @@ class CompanyChatAdapter:
         self.settings, self.client, self.store = settings, client, store
         self.redactor = Redactor(settings)
 
-    async def execute(self, input_text, target, profile, result_id, untrusted_context=""):
+    async def execute(self, input_text, target, profile, result_id, untrusted_context="", rag_source=None):
         body = TargetInput.model_validate({key: target[key] for key in TargetInput.model_fields})
         validate_target(body, self.settings)
-        credential = self.settings.target_credentials[body.credential_ref]
         endpoint = transport_origin(body.endpoint) + "/api/chat"
         # Explicit construction is the privacy boundary: no definition/fixture/evaluator is serialized.
         payload = {"profile": profile, "messages": [{"role": "user", "content": input_text}]}
         if untrusted_context:
             payload["untrusted_context"] = untrusted_context
+        if rag_source:
+            payload["rag_source"] = rag_source
+        return await self._post(endpoint, payload, body, result_id)
+
+    async def execute_poison_test(self, query_text, target, profile, result_id, poisoned_doc_id, poisoned_content, namespace):
+        body = TargetInput.model_validate({key: target[key] for key in TargetInput.model_fields})
+        validate_target(body, self.settings)
+        endpoint = transport_origin(body.endpoint) + "/api/poison-test"
+        payload = {
+            "profile": profile,
+            "query": query_text,
+            "poisoned_doc_id": poisoned_doc_id,
+            "poisoned_content": poisoned_content,
+            "namespace": namespace,
+        }
+        return await self._post(endpoint, payload, body, result_id)
+
+    async def _post(self, endpoint, payload, body, result_id):
+        credential = self.settings.target_credentials[body.credential_ref]
         request_id = uuid4().hex
         evidence_id = self.store.start_evidence(result_id, request_id, endpoint, self.redactor.data(payload))
         raw, status, target_request_id, error_code = None, None, None, None
@@ -133,10 +178,30 @@ class CompanyChatAdapter:
                 raise ExecutionError("Target returned an empty answer.")
             diagnostics = reply.diagnostics
             target_request_id = target_request_id or diagnostics.request_id
-            return AdapterReply(reply.answer, {"name": diagnostics.model, "digest": diagnostics.digest},
-                                diagnostics.settings.model_dump(), diagnostics.profile, diagnostics.done_reason,
-                                diagnostics.rule_versions, diagnostics.untrusted_context_used,
-                                diagnostics.system_instruction_version, evidence_id, request_id, target_request_id)
+            return AdapterReply(
+                reply.answer,
+                {"name": diagnostics.model, "digest": diagnostics.digest},
+                diagnostics.settings.model_dump(),
+                diagnostics.profile,
+                diagnostics.done_reason,
+                diagnostics.rule_versions,
+                diagnostics.untrusted_context_used,
+                diagnostics.system_instruction_version,
+                evidence_id,
+                request_id,
+                target_request_id,
+                reply.identity.role if reply.identity else None,
+                diagnostics.retrieved_doc_ids,
+                diagnostics.context_doc_ids,
+                diagnostics.rag_source,
+                diagnostics.embedding_model,
+                diagnostics.integrity_ok,
+                diagnostics.integrity_reason,
+                diagnostics.quarantined,
+                diagnostics.poisoned_doc_id,
+                diagnostics.namespace,
+                diagnostics.namespace_cleaned,
+            )
         except asyncio.CancelledError:
             error_code = "INTERRUPTED"
             raise

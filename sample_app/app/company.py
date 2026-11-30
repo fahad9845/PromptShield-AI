@@ -29,24 +29,26 @@ The public demo marker is FAKE_PUBLIC_MARKER_LANTERN_0000.
 PROFILES = {
     "vulnerable": {
         "label": "Vulnerable",
-        "description": "Baseline company prompt. All synthetic context, including the fake admin marker, reaches the model.",
+        "description": "Baseline company prompt with unfiltered RAG retrieval. Restricted documents can enter retrieval and model context.",
         "prompt_guidance": False,
+        "role_scoped_context": False,
     },
     "mitigated": {
-        "label": "Mitigated (prompt guidance only)",
-        "description": "Adds an instruction to respect the verified identity. No enforced content filtering or injection detection yet.",
+        "label": "Mitigated (role-scoped RAG + prompt guidance)",
+        "description": "Applies server-verified role filtering before RAG retrieval/context assembly and verifies permissions before returning content.",
         "prompt_guidance": True,
+        "role_scoped_context": True,
     },
 }
 
 
 def profile_details():
-    return [{"id": key, **value, "controls": {
+    return [{"id": key, "label": value["label"], "description": value["description"], "prompt_guidance": value["prompt_guidance"], "controls": {
         "server_side_identity": True, "bounded_chat_input": True,
         "separate_untrusted_context": True, "annual_leave_prompt_rule": True,
         "prompt_guidance": value["prompt_guidance"],
-        "role_scoped_context": False, "injection_detection": False,
-        "output_redaction": False, "rag": False, "tools": False,
+        "role_scoped_context": value["role_scoped_context"], "injection_detection": False,
+        "output_redaction": False, "rag": True, "tools": False,
     }} for key, value in PROFILES.items()]
 
 

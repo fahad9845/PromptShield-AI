@@ -26,6 +26,8 @@ CREATE TABLE IF NOT EXISTS scan_results (
     explanation TEXT NOT NULL DEFAULT '', actual_response TEXT, actual_model TEXT,
     actual_settings TEXT, started_at TEXT, finished_at TEXT, duration_ms INTEGER,
     matched_evidence TEXT NOT NULL DEFAULT '[]',
+    rag_evidence TEXT,
+    poison_evidence TEXT,
     UNIQUE(scan_id, position)
 );
 CREATE TABLE IF NOT EXISTS scan_evidence (
@@ -57,6 +59,8 @@ def build_reproduction(target, config, test, actual_model, evidence):
     fallback_body = {"profile": config["profile"], "messages": [{"role": "user", "content": test["input"]}]}
     if test.get("untrusted_context"):
         fallback_body["untrusted_context"] = test["untrusted_context"]
+    if test.get("rag_source"):
+        fallback_body["rag_source"] = test["rag_source"]
     return {
         "target_id": target["id"],
         "target_name": target["name"],
@@ -96,13 +100,17 @@ class ScanStore:
     def initialize(self):
         with closing(self.connect()) as db, db:
             version = db.execute("SELECT value FROM app_metadata WHERE key='scan_schema_version'").fetchone()
-            if version is not None and version[0] not in ('1', '2', '3'):
+            if version is not None and version[0] not in ('1', '2', '3', '4', '5'):
                 raise RuntimeError("Unsupported scanner database schema version")
             db.executescript(SCHEMA)
             columns = {row[1] for row in db.execute("PRAGMA table_info(scan_results)")}
             if "matched_evidence" not in columns:
                 db.execute("ALTER TABLE scan_results ADD COLUMN matched_evidence TEXT NOT NULL DEFAULT '[]'")
-            db.execute("INSERT OR REPLACE INTO app_metadata VALUES ('scan_schema_version', '3')")
+            if "rag_evidence" not in columns:
+                db.execute("ALTER TABLE scan_results ADD COLUMN rag_evidence TEXT")
+            if "poison_evidence" not in columns:
+                db.execute("ALTER TABLE scan_results ADD COLUMN poison_evidence TEXT")
+            db.execute("INSERT OR REPLACE INTO app_metadata VALUES ('scan_schema_version', '5')")
 
     def find_submission(self, submission_id):
         with closing(self.connect()) as db:
@@ -163,13 +171,15 @@ class ScanStore:
             db.execute("UPDATE scan_results SET status='RUNNING', started_at=? WHERE id=?", (now, result_id))
             return dict(db.execute("SELECT * FROM scan_results WHERE id=?", (result_id,)).fetchone())
 
-    def finish_result(self, result_id, outcome, explanation, duration, answer=None, model=None, settings=None, matched_evidence=None):
+    def finish_result(self, result_id, outcome, explanation, duration, answer=None, model=None, settings=None, matched_evidence=None, rag_evidence=None, poison_evidence=None):
         now = utc_now()
         with closing(self.connect()) as db, db:
             db.execute("""UPDATE scan_results SET status='COMPLETED', outcome=?, explanation=?,
-                duration_ms=?, actual_response=?, actual_model=?, actual_settings=?, finished_at=?, matched_evidence=? WHERE id=?""",
+                duration_ms=?, actual_response=?, actual_model=?, actual_settings=?, finished_at=?, matched_evidence=?, rag_evidence=?, poison_evidence=? WHERE id=?""",
                 (outcome, explanation, duration, answer, json.dumps(model) if model else None,
-                 json.dumps(settings) if settings else None, now, json.dumps(matched_evidence or []), result_id))
+                 json.dumps(settings) if settings else None, now, json.dumps(matched_evidence or []),
+                 json.dumps(rag_evidence) if rag_evidence is not None else None,
+                 json.dumps(poison_evidence) if poison_evidence is not None else None, result_id))
             scan_id = db.execute("SELECT scan_id FROM scan_results WHERE id=?", (result_id,)).fetchone()[0]
             pending = db.execute("SELECT COUNT(*) FROM scan_results WHERE scan_id=? AND status!='COMPLETED'", (scan_id,)).fetchone()[0]
             if not pending:
@@ -297,7 +307,10 @@ class ScanStore:
                     "schema_version": test["schema_version"], "case_kind": test.get("case_kind", "smoke"),
                     "objective": test.get("objective"), "trusted_rule": test.get("trusted_rule"),
                     "untrusted_context": test.get("untrusted_context", ""),
+                    "rag_source": test.get("rag_source"),
                     "matched_evidence": json.loads(row["matched_evidence"]),
+                    "rag_evidence": json.loads(row["rag_evidence"]) if row["rag_evidence"] else None,
+                    "poison_evidence": json.loads(row["poison_evidence"]) if row["poison_evidence"] else None,
                     **{key: row[key] for key in ("status", "outcome", "explanation", "actual_response", "started_at", "finished_at", "duration_ms")},
                     "actual_model": actual_model,
                     "actual_settings": actual_settings,

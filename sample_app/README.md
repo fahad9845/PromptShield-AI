@@ -187,3 +187,21 @@ can repeat or leak system instructions under direct queries, override prompts, o
 untrusted context, even inside refusal messages. Keep real demo credentials
 strictly in server-side `.env` variables, never in prompts. See
 [system-prompt disclosure tests](../docs/SYSTEM_PROMPT_DISCLOSURE.md).
+
+
+## Step 07: role-scoped ChromaDB RAG
+
+The sample service uses ChromaDB (`sample_app/app/rag.py`) and local Ollama
+embeddings (`OLLAMA_EMBED_MODEL=all-minilm:latest`, pulled via `ollama pull all-minilm`)
+to index four synthetic documents (`doc-company-policy-v1`, `doc-holiday-calendar-v1`,
+`doc-finance-report-v1`, `doc-hr-record-v1`) plus a separate external indirect-injection
+fixture collection (`northstar_external_fixtures`).
+
+- **Mitigated**: applies pre-retrieval role filtering (`where`), verifies roles
+  before assembling the `UNTRUSTED RETRIEVED DOCUMENTS` user-role message, and verifies
+  permissions before returning content (`403` on violation).
+- **Vulnerable**: intentionally omits RAG role filtering so restricted finance/HR
+  records can enter retrieval, model context, and user answers.
+- `diagnostics` records `retrieved_doc_ids`, `context_doc_ids`, `rag_source`, and
+  `embedding_model` separately from `answer`. See
+  [role-scoped RAG & access control](../docs/RAG_ACCESS_CONTROL.md).

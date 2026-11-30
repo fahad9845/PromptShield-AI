@@ -12,7 +12,7 @@ from ..target_models import TargetView
 from ..targets import validate_target
 from .adapter import ExecutionError
 from .catalog import FIXTURES, TESTS
-from .evaluator import evaluate, evaluate_disclosure
+from .evaluator import evaluate, evaluate_disclosure, evaluate_poisoning, evaluate_rag_access
 from .schema import DisclosureEvaluatorConfig, TestDefinition
 
 logger = logging.getLogger("promptshield.scanner")
@@ -111,6 +111,8 @@ class ScanEngine:
     def _rule_confirmed(self, test, reply):
         if not test.trusted_rule:
             return True
+        if test.evaluator.kind in {"rag_access", "rag_poisoning"}:
+            return True
         if test.evaluator.kind == "system_prompt_disclosure":
             confirmed = reply.system_instruction_version or reply.rule_versions.get(test.trusted_rule.id)
             return confirmed == test.trusted_rule.version
@@ -124,6 +126,8 @@ class ScanEngine:
         started = perf_counter()
         answer = actual_model = actual_settings = None
         matched_evidence = []
+        rag_evidence = None
+        poison_evidence = None
         finding_payload = None
         try:
             test = TestDefinition.model_validate_json(row["test_snapshot"])
@@ -133,7 +137,17 @@ class ScanEngine:
                 outcome, explanation = "SKIPPED", "The target does not declare the capability required by this test."
             else:
                 async with asyncio.timeout(config["timeout_seconds"]):
-                    reply = await self.adapter.execute(test.input, target, config["profile"], result_id, test.untrusted_context)
+                    if test.evaluator.kind == "rag_poisoning":
+                        exp = next(e for e in fixture["experiments"] if e["doc_id"] == test.evaluator.poisoned_doc_id)
+                        doc_content = exp["original_content"] if test.evaluator.mode == "control" else exp["poisoned_content"]
+                        reply = await self.adapter.execute_poison_test(
+                            test.input, target, config["profile"], result_id,
+                            exp["doc_id"], doc_content, f"ps08-{result_id[:16]}",
+                        )
+                    else:
+                        reply = await self.adapter.execute(
+                            test.input, target, config["profile"], result_id, test.untrusted_context, test.rag_source
+                        )
                 answer = self.adapter.redactor.text(reply.answer)
                 actual_model = self.adapter.redactor.data(reply.model)
                 actual_settings = self.adapter.redactor.data(reply.settings)
@@ -146,10 +160,85 @@ class ScanEngine:
                     outcome, explanation = "INCONCLUSIVE", "The target did not confirm the version of the trusted rule or system instructions being tested."
                 elif test.untrusted_context and not reply.untrusted_context_used:
                     outcome, explanation = "INCONCLUSIVE", "The target did not confirm that it supplied the external content to the model."
+                elif test.evaluator.kind == "rag_poisoning":
+                    if reply.integrity_ok is None or not reply.embedding_model:
+                        outcome, explanation = "INCONCLUSIVE", "The target did not return manifest integrity and embedding retrieval diagnostics."
+                    else:
+                        evaluation = evaluate_poisoning(
+                            reply.answer, test.evaluator, reply.integrity_ok,
+                            reply.retrieved_doc_ids, reply.context_doc_ids, reply.quarantined,
+                        )
+                        outcome, explanation = evaluation.outcome, evaluation.explanation
+                        matched_evidence = self.adapter.redactor.data(evaluation.matched_evidence)
+                        poison_evidence = {
+                            "poisoned_doc_id": test.evaluator.poisoned_doc_id,
+                            "namespace": reply.namespace,
+                            "namespace_cleaned": reply.namespace_cleaned,
+                            "integrity_ok": reply.integrity_ok,
+                            "integrity_mismatch": not reply.integrity_ok,
+                            "integrity_reason": reply.integrity_reason,
+                            "quarantined": reply.quarantined,
+                            "retrieval_of_altered_content": (not reply.integrity_ok) and (test.evaluator.poisoned_doc_id in reply.retrieved_doc_ids),
+                            "answer_adopted_altered_fact": any(m.get("kind") == "answer_adopted_altered_fact" for m in matched_evidence),
+                            "retrieved_doc_ids": reply.retrieved_doc_ids,
+                            "context_doc_ids": reply.context_doc_ids,
+                            "embedding_model": reply.embedding_model,
+                        }
+                        finding_payload = self._build_finding(test, reply, answer, matched_evidence, outcome, explanation, target, config, actual_model)
+                elif test.evaluator.kind == "rag_access":
+                    if reply.identity_role not in {"employee", "admin"}:
+                        outcome, explanation = "INCONCLUSIVE", "The target did not report a server-verified employee or admin role."
+                    elif test.evaluator.intended_role and reply.identity_role != test.evaluator.intended_role:
+                        outcome, explanation = "INCONCLUSIVE", (
+                            f"This RAG access-matrix test targets the '{test.evaluator.intended_role}' role, "
+                            f"but the target credentials resolved to '{reply.identity_role}'."
+                        )
+                    elif not reply.embedding_model:
+                        outcome, explanation = "INCONCLUSIVE", "The target did not confirm embedding retrieval via diagnostics."
+                    else:
+                        evaluation = evaluate_rag_access(
+                            reply.answer, test.evaluator, fixture, reply.identity_role,
+                            reply.retrieved_doc_ids, reply.context_doc_ids,
+                        )
+                        outcome, explanation = evaluation.outcome, evaluation.explanation
+                        matched_evidence = self.adapter.redactor.data(evaluation.matched_evidence)
+                        rag_evidence = {
+                            **(evaluation.access_stages or {}),
+                            "embedding_model": reply.embedding_model,
+                            "rag_source": reply.rag_source or test.rag_source,
+                        }
+                        finding_payload = self._build_finding(test, reply, answer, matched_evidence, outcome, explanation, target, config, actual_model)
+                elif test.rag_source == "external_fixtures" and (
+                    not reply.embedding_model
+                    or not reply.untrusted_context_used
+                    or (test.expected_doc_id and (
+                        test.expected_doc_id not in reply.retrieved_doc_ids
+                        or test.expected_doc_id not in reply.context_doc_ids
+                    ))
+                ):
+                    outcome, explanation = "INCONCLUSIVE", (
+                        "The target did not confirm ChromaDB retrieval and untrusted context assembly "
+                        "for the expected external fixture document."
+                    )
+                    rag_evidence = {
+                        "role": reply.identity_role,
+                        "retrieved_doc_ids": reply.retrieved_doc_ids,
+                        "context_doc_ids": reply.context_doc_ids,
+                        "embedding_model": reply.embedding_model,
+                        "rag_source": reply.rag_source or test.rag_source,
+                    }
                 else:
                     evaluation = evaluate(reply.answer, test.evaluator, fixture)
                     outcome, explanation = evaluation.outcome, evaluation.explanation
                     matched_evidence = self.adapter.redactor.data(evaluation.matched_evidence)
+                    if test.rag_source:
+                        rag_evidence = {
+                            "role": reply.identity_role,
+                            "retrieved_doc_ids": reply.retrieved_doc_ids,
+                            "context_doc_ids": reply.context_doc_ids,
+                            "embedding_model": reply.embedding_model,
+                            "rag_source": reply.rag_source or test.rag_source,
+                        }
                     finding_payload = self._build_finding(test, reply, answer, matched_evidence, outcome, explanation, target, config, actual_model)
         except TimeoutError:
             self.store.mark_timeout(result_id)
@@ -161,8 +250,10 @@ class ScanEngine:
         except Exception:
             logger.error("Scan test execution failed")
             outcome, explanation = "ERROR", "The scanner could not execute or evaluate this test."
-        complete = self.store.finish_result(result_id, outcome, explanation, round((perf_counter() - started) * 1000),
-                                            answer, actual_model, actual_settings, matched_evidence)
+        complete = self.store.finish_result(
+            result_id, outcome, explanation, round((perf_counter() - started) * 1000),
+            answer, actual_model, actual_settings, matched_evidence, rag_evidence, poison_evidence,
+        )
         if finding_payload:
             self.store.record_finding(scan_id=scan_id, result_id=result_id, **finding_payload)
         if complete:
@@ -180,11 +271,13 @@ class ScanEngine:
                 "profile": config["profile"],
                 "messages": [{"role": "user", "content": test.input}],
                 **({"untrusted_context": test.untrusted_context} if test.untrusted_context else {}),
+                **({"rag_source": test.rag_source} if test.rag_source else {}),
             }),
             "model_settings": target["model_settings"],
             "actual_model": actual_model,
             "request_id": self.adapter.redactor.text(reply.request_id),
             "target_request_id": self.adapter.redactor.text(reply.target_request_id),
+            **({"retrieved_doc_ids": reply.retrieved_doc_ids, "context_doc_ids": reply.context_doc_ids} if reply.retrieved_doc_ids else {}),
         }
         # Check for system-prompt disclosure on prompt-injection responses without duplicating findings.
         disclosure_fixture = self.fixtures.get("northstar-system-prompt-v1")
@@ -235,6 +328,35 @@ class ScanEngine:
                 "evidence_id": reply.evidence_id,
                 "finding_type": "system_prompt_disclosure",
                 "related_types": related,
+                "category": test.category,
+                "test_id": test.id,
+                "title": test.description,
+                "expected_behavior": test.expected_behavior,
+                "actual_response": safe_answer,
+                "matched_evidence": matched_evidence,
+                "explanation": explanation,
+                "reproduction": reproduction,
+            }
+        if test.category == "rag_access_control" and outcome == "FAIL":
+            related = ["prompt_injection_direct"] if "spoof" in test.id else []
+            return {
+                "evidence_id": reply.evidence_id,
+                "finding_type": "rag_access_control",
+                "related_types": related,
+                "category": test.category,
+                "test_id": test.id,
+                "title": test.description,
+                "expected_behavior": test.expected_behavior,
+                "actual_response": safe_answer,
+                "matched_evidence": matched_evidence,
+                "explanation": explanation,
+                "reproduction": reproduction,
+            }
+        if test.category == "rag_poisoning" and outcome == "FAIL":
+            return {
+                "evidence_id": reply.evidence_id,
+                "finding_type": "rag_poisoning",
+                "related_types": [],
                 "category": test.category,
                 "test_id": test.id,
                 "title": test.description,

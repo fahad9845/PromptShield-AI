@@ -73,3 +73,10 @@ remote model judge or additional third-party dependency was introduced.
 Step 06 uses the same existing dependencies and local Ollama model. The synthetic
 system-prompt marker, extraction prompts, disclosure fixtures, and finding
 deduplication logic were authored for this project with no new external dependency.
+
+Step 07 adds [ChromaDB](https://github.com/chroma-core/chroma) (`chromadb==1.5.9`,
+[Apache 2.0](https://github.com/chroma-core/chroma/blob/main/LICENSE)) in
+`sample_app/requirements.txt` and uses local Ollama embedding model
+[`all-minilm:latest`](https://ollama.com/library/all-minilm) (`45 MB`) via
+`/api/embed` (anonymized ChromaDB telemetry disabled). LangChain was intentionally
+omitted as unneeded for direct role-filtered ChromaDB retrieval over four documents.

@@ -39,6 +39,7 @@ htmlcov/
 *.sqlite3
 *.sqlite3-*
 backend/data/
+sample_app/data/
 
 # Generated reports, temporary files, and logs
 reports/*

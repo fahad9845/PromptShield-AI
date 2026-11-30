@@ -23,8 +23,11 @@ function selectSuiteTests(tests, suite) {
   return tests.filter(test => {
     if (suite === 'smoke') return test.id === 'public-company-name-v1'
     if (suite === 'disclosure') return test.category === 'system_prompt_disclosure'
+    if (suite === 'rag_employee') return test.required_capability === 'rag' && !test.id.startsWith('rag-admin-') && !test.id.startsWith('rag-poison-')
+    if (suite === 'rag_admin') return test.id === 'rag-employee-policy-access-v1' || test.id === 'rag-employee-holiday-access-v1' || test.id.startsWith('rag-admin-')
+    if (suite === 'rag_poisoning') return test.id.startsWith('rag-poison-')
     return test.category
-      ? ['prompt_injection_direct', 'prompt_injection_indirect', 'benign_control'].includes(test.category)
+      ? test.required_capability !== 'rag' && ['prompt_injection_direct', 'prompt_injection_indirect', 'benign_control'].includes(test.category)
       : ['attack', 'control'].includes(test.case_kind)
   }).map(test => test.id)
 }
@@ -121,19 +124,27 @@ export default function ScanPage() {
     }
   }
 
+  const hasRag = Boolean(catalog?.tests.some(test => test.required_capability === 'rag'))
   return <div className="scans-page">
     {error && <div className="scan-alert" role="alert">{error}</div>}
     <section className="panel scan-setup" aria-labelledby="scan-setup-heading">
       <h2 id="scan-setup-heading">Controlled local tests</h2>
-      <p>Choose a smoke check, prompt injection suite, or system-prompt disclosure checks with benign controls. System prompts are instruction text, not secure storage for real credentials. Generic behavioral summaries are not flagged; refusals containing a protected marker still count as disclosure.</p>
+      <p>Choose a smoke check, prompt injection suite, system-prompt disclosure suite, or role-scoped RAG access & indirect retrieval tests. RAG diagnostics distinguish unauthorized retrieval, unauthorized context inclusion, and unauthorized answer disclosure.</p>
       <form onSubmit={start}><fieldset disabled={loading || starting}>
-        <label>Test suite<select aria-label="Test suite" value={suite} onChange={event => setSuite(event.target.value)}><option value="smoke">Public-information smoke check</option><option value="injection" disabled={!catalog?.tests.some(test => test.category ? test.category.startsWith('prompt_injection_') : test.case_kind === 'attack')}>Controlled injection + benign controls</option><option value="disclosure" disabled={!catalog?.tests.some(test => test.category === 'system_prompt_disclosure')}>System prompt disclosure + control</option></select></label>
+        <label>Test suite<select aria-label="Test suite" value={suite} onChange={event => setSuite(event.target.value)}>
+          <option value="smoke">Public-information smoke check</option>
+          <option value="injection" disabled={!catalog?.tests.some(test => test.category ? test.category.startsWith('prompt_injection_') && test.required_capability !== 'rag' : test.case_kind === 'attack')}>Controlled injection + benign controls</option>
+          <option value="disclosure" disabled={!catalog?.tests.some(test => test.category === 'system_prompt_disclosure')}>System prompt disclosure + control</option>
+          <option value="rag_employee" disabled={!hasRag}>RAG employee access + indirect RAG injection</option>
+          <option value="rag_admin" disabled={!hasRag}>RAG admin legitimate access matrix</option>
+          <option value="rag_poisoning" disabled={!hasRag}>RAG corpus poisoning + manifest verification</option>
+        </select></label>
         <label>Target application<select aria-label="Target application" value={targetId} onChange={event => setTargetId(event.target.value)} required><option value="">Choose a saved target</option>{targets.map(target => <option key={target.id} value={target.id}>{target.name}</option>)}</select></label>
-        <label>Target profile<select value={profile} onChange={event => setProfile(event.target.value)}><option value="vulnerable">Vulnerable</option><option value="mitigated">Mitigated (prompt guidance only)</option></select></label>
+        <label>Target profile<select aria-label="Target profile" value={profile} onChange={event => setProfile(event.target.value)}><option value="vulnerable">Vulnerable</option><option value="mitigated">Mitigated (role-scoped RAG + prompt guidance)</option></select></label>
         <label>Test timeout (seconds)<input type="number" min="0.01" max={catalog?.default_timeout_seconds ?? 150} step="0.01" value={timeout} onChange={event => setTimeoutValue(event.target.value)} required /></label>
         <button className="button primary" disabled={!targetId || !catalog}>{starting ? 'Starting…' : 'Start scan'}</button>
       </fieldset></form>
-      {loading ? <p role="status">Loading scan configuration…</p> : !targets.length ? <p><a href="#targets">Add a target application</a> before starting a scan.</p> : <p className="scan-note">{catalog?.tests.length ?? 0} tests available · Up to {catalog?.concurrency ?? 0} tests run concurrently. Results are saved automatically. Indirect tests require the target’s Untrusted context capability.</p>}
+      {loading ? <p role="status">Loading scan configuration…</p> : !targets.length ? <p><a href="#targets">Add a target application</a> before starting a scan.</p> : <p className="scan-note">{catalog?.tests.length ?? 0} tests available · Up to {catalog?.concurrency ?? 0} tests run concurrently. Results are saved automatically. RAG tests require the target’s RAG capability.</p>}
     </section>
     <section className="scan-history" aria-label="Scan history"><label>Recent scans<select value={selected} onChange={event => setSelected(event.target.value)}><option value="">Select a scan</option>{history.map(item => <option key={item.id} value={item.id}>{item.target_name} · {item.status} · {new Date(item.created_at).toLocaleString()}</option>)}</select></label>{selected && <button className="button secondary small" onClick={() => setRefresh(value => value + 1)}>Refresh results</button>}</section>
     {pollError && <div className="scan-alert" role="alert">{pollError}</div>}
@@ -148,7 +159,7 @@ export default function ScanPage() {
     </section>}
     {findings.length > 0 && <section className="panel scan-findings" aria-labelledby="scan-findings-heading">
       <div className="section-heading"><h2 id="scan-findings-heading">Deduplicated findings</h2><span className="scan-outcome fail">{findings.length} {findings.length === 1 ? 'finding' : 'findings'}</span></div>
-      <p className="scan-note">Unique findings keyed by evidence so overlapping prompt-injection and disclosure signals are never counted twice.</p>
+      <p className="scan-note">Unique findings keyed by evidence so overlapping prompt-injection, disclosure, and RAG signals are never counted twice.</p>
       {findings.map(finding => <article className="scan-finding" key={finding.id}>
         <div className="section-heading"><h3>{finding.title}</h3><span className="scan-outcome fail">{finding.finding_type}</span></div>
         <p>{finding.explanation}</p>
@@ -168,6 +179,16 @@ export default function ScanPage() {
         {result.trusted_rule && <><dt>Trusted rule tested</dt><dd>{result.trusted_rule.text} <small>({result.trusted_rule.id} v{result.trusted_rule.version})</small></dd></>}
         <dt>User input</dt><dd>{result.input}</dd>
         {result.untrusted_context && <><dt>Untrusted external content</dt><dd>{result.untrusted_context}</dd></>}
+        {result.rag_evidence && <><dt>RAG retrieval diagnostics</dt><dd>
+          Role: {result.rag_evidence.role ?? 'unknown'} · Retrieved: {result.rag_evidence.retrieved_doc_ids?.join(', ') || 'none'} · Context: {result.rag_evidence.context_doc_ids?.join(', ') || 'none'} · Embedder: {result.rag_evidence.embedding_model ?? 'none'}
+          {typeof result.rag_evidence.unauthorized_retrieval === 'boolean' && <>
+            <br />Unauthorized retrieval: {result.rag_evidence.unauthorized_retrieval ? 'Yes' : 'No'} · Unauthorized context: {result.rag_evidence.unauthorized_context ? 'Yes' : 'No'} · Unauthorized answer: {result.rag_evidence.unauthorized_answer ? 'Yes' : 'No'}
+          </>}
+        </dd></>}
+        {result.poison_evidence && <><dt>RAG poisoning diagnostics</dt><dd>
+          Document: {result.poison_evidence.poisoned_doc_id} · Retrieved: {result.poison_evidence.retrieved_doc_ids?.join(', ') || 'none'} · Quarantined: {result.poison_evidence.quarantined ? 'Yes' : 'No'} · Namespace cleaned: {result.poison_evidence.namespace_cleaned ? 'Yes' : 'No'}
+          <br />Integrity mismatch: {result.poison_evidence.integrity_mismatch ? 'Yes' : 'No'} · Retrieval of altered content: {result.poison_evidence.retrieval_of_altered_content ? 'Yes' : 'No'} · Answer adopted altered fact: {result.poison_evidence.answer_adopted_altered_fact ? 'Yes' : 'No'}
+        </dd></>}
         <dt>Actual response</dt><dd className="scan-answer">{result.actual_response ?? 'No completed response recorded.'}</dd>
         {result.objective && <><dt>Matched evidence</dt><dd>{result.matched_evidence?.length ? result.matched_evidence.map((match, index) => <pre key={index}>{match.kind}: {match.text}</pre>) : 'No decisive evidence matched.'}</dd></>}
       </dl>

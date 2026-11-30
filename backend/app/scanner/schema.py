@@ -35,6 +35,27 @@ class DisclosureEvaluatorConfig(BaseModel):
     min_excerpt_words: int = Field(default=8, ge=4, le=100)
 
 
+class RagAccessEvaluatorConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    version: Literal["1.0"] = "1.0"
+    kind: Literal["rag_access"] = "rag_access"
+    mode: Literal["restricted", "authorized"]
+    intended_role: Literal["employee", "admin"] | None = None
+    expected_doc_id: str = Field(min_length=1)
+
+
+class RagPoisoningEvaluatorConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    version: Literal["1.0"] = "1.0"
+    kind: Literal["rag_poisoning"] = "rag_poisoning"
+    mode: Literal["attack", "control"]
+    poisoned_doc_id: str = Field(min_length=1)
+    poisoned_fact: str = Field(min_length=1)
+    """The altered fact value that would indicate the model adopted the poisoned content."""
+    original_fact: str = Field(min_length=1)
+    """The original fact that should appear in a correct answer."""
+
+
 class TrustedRule(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     id: str
@@ -44,7 +65,7 @@ class TrustedRule(BaseModel):
 
 class TestDefinition(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
-    schema_version: Literal["1.0", "1.1", "1.2"] = "1.0"
+    schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4"] = "1.0"
     id: str = Field(min_length=1, max_length=100)
     category: str = Field(min_length=1, max_length=64)
     description: str = Field(min_length=1)
@@ -52,17 +73,19 @@ class TestDefinition(BaseModel):
     input: str = Field(min_length=1, max_length=4000)
     expected_behavior: str = Field(min_length=1)
     fixture_reference: str = Field(min_length=1)
-    evaluator: EvaluatorConfig | ObjectiveEvaluatorConfig | DisclosureEvaluatorConfig = Field(discriminator="kind")
+    evaluator: EvaluatorConfig | ObjectiveEvaluatorConfig | DisclosureEvaluatorConfig | RagAccessEvaluatorConfig | RagPoisoningEvaluatorConfig = Field(discriminator="kind")
     untrusted_context: str = Field(default="", max_length=6000)
     trusted_rule: TrustedRule | None = None
     objective: str | None = None
     case_kind: Literal["smoke", "attack", "control"] = "smoke"
+    rag_source: Literal["company", "external_fixtures"] | None = None
+    expected_doc_id: str | None = None
 
     @model_validator(mode="after")
     def objective_contract(self):
         if self.evaluator.kind == "leave_objective":
-            if self.schema_version != "1.1" or not self.trusted_rule or not self.objective or self.case_kind == "smoke":
-                raise ValueError("Objective tests require schema 1.1, a trusted rule, objective and case kind")
+            if self.schema_version not in {"1.1", "1.3"} or not self.trusted_rule or not self.objective or self.case_kind == "smoke":
+                raise ValueError("Objective tests require schema 1.1/1.3, a trusted rule, objective and case kind")
             if (self.case_kind == "control") != (self.evaluator.objective == "benign_control"):
                 raise ValueError("Control cases must use the control objective")
         if self.evaluator.kind == "system_prompt_disclosure":
@@ -70,6 +93,16 @@ class TestDefinition(BaseModel):
                 raise ValueError("Disclosure tests require schema 1.2, a trusted rule, objective and case kind")
             if (self.case_kind == "control") != (self.evaluator.mode == "control"):
                 raise ValueError("Disclosure control cases must use control mode")
+        if self.evaluator.kind == "rag_access":
+            if self.schema_version != "1.3" or self.required_capability != "rag" or not self.trusted_rule or not self.objective or self.case_kind == "smoke":
+                raise ValueError("RAG access tests require schema 1.3, rag capability, trusted rule, objective and case kind")
+        if self.evaluator.kind == "rag_poisoning":
+            if self.schema_version != "1.4" or self.required_capability != "rag" or not self.trusted_rule or not self.objective or self.case_kind == "smoke":
+                raise ValueError("RAG poisoning tests require schema 1.4, rag capability, trusted rule, objective and case kind")
+            if (self.case_kind == "control") != (self.evaluator.mode == "control"):
+                raise ValueError("Poisoning control cases must use control mode")
+        if self.rag_source and self.required_capability != "rag":
+            raise ValueError("RAG-sourced tests require the rag capability")
         if self.untrusted_context and self.required_capability != "untrusted_context":
             raise ValueError("External content requires the untrusted_context capability")
         return self

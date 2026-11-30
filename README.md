@@ -7,18 +7,22 @@ targets; Step 04 adds a reusable scan engine with one public-information smoke
 test. Step 05 adds controlled direct/indirect prompt injection tests and benign
 controls using synthetic policy and output-format objectives. Step 06 adds controlled
 system-prompt disclosure tests using a synthetic system marker kept in private
-fixture metadata, plus finding deduplication and reproduction records; RAG and tools
-are not implemented. System prompts are instruction text, not secure storage for
-real secrets or credentials.
+fixture metadata, plus finding deduplication and reproduction records. Step 07
+adds real ChromaDB vector retrieval with local Ollama embeddings (`all-minilm:latest`),
+four synthetic role-scoped documents, pre-retrieval and pre-return permission checks
+in the Mitigated profile, and RAG-connected indirect injection tests; tools are not
+implemented. System prompts are instruction text, not secure storage for real
+secrets or credentials.
 
 For the separate chatbot on **port 8001**, local model setup, demo credentials,
 configuration profiles and live checks, see [the company chatbot guide](sample_app/README.md).
 
 For scan setup, APIs, privacy boundaries, outcomes, recovery and verification, see
 [the scan engine guide](docs/SCANNER.md). Open `/#scans` to choose the smoke check,
-controlled injection suite, or system-prompt disclosure suite.
-See [Step 05 objectives and evaluation](docs/INJECTION_TESTS.md) and
-[Step 06 system-prompt disclosure](docs/SYSTEM_PROMPT_DISCLOSURE.md).
+controlled injection suite, system-prompt disclosure suite, or RAG access-control suites.
+See [Step 05 objectives and evaluation](docs/INJECTION_TESTS.md),
+[Step 06 system-prompt disclosure](docs/SYSTEM_PROMPT_DISCLOSURE.md), and
+[Step 07 role-scoped RAG](docs/RAG_ACCESS_CONTROL.md).
 
 ## Target applications
 

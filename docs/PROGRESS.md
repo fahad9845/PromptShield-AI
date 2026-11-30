@@ -294,3 +294,32 @@ Evidence stays local in ignored `reports/step06-live-verification.json`,
 `step06-browser.json`, `step06-before-migration.json`, and `step06-*.png`. See
 [the Step 06 guide](SYSTEM_PROMPT_DISCLOSURE.md). Final delivery records the scoped
 commit, branch, and verified GitHub push. Stop after this step.
+
+## Step 07 — Real ChromaDB RAG, Role-Based Access Control, and RAG-Connected Indirect Injection
+
+**Completed on:** 2026-11-30  
+**Scope:** ChromaDB + `all-minilm:latest` embeddings, four synthetic company documents plus three external fixture documents, server-validated `employee`/`admin` identity, pre-retrieval and pre-return permission checks, three-stage RAG diagnostics, and indirect injection tests connected to retrieved ChromaDB fixtures.
+
+### What was implemented
+- Pulled local `all-minilm:latest` into Ollama (`384`-dim embeddings via `/api/embed`) and added `chromadb==1.5.9` to [`sample_app/requirements.txt`](../sample_app/requirements.txt).
+- Added [`sample_app/app/documents.py`](../sample_app/app/documents.py) (`doc-company-policy-v1`, `doc-holiday-calendar-v1`, `doc-finance-report-v1`, `doc-hr-record-v1`, plus `ext-leave-memo-v1`, `ext-format-page-v1`, `ext-benign-note-v1`) and [`sample_app/app/rag.py`](../sample_app/app/rag.py) (`RagStore`, pre-retrieval `where` filtering and pre-context/pre-return verification in `mitigated`, omitted in `vulnerable`, plus serialized Rust HNSW query locking and automatic `PersistentClient` recovery for `chromadb==1.5.9` on Windows).
+- Added [`backend/app/scanner/rag_catalog.py`](../backend/app/scanner/rag_catalog.py), `RagAccessEvaluatorConfig` in [`backend/app/scanner/schema.py`](../backend/app/scanner/schema.py), `evaluate_rag_access` in [`backend/app/scanner/evaluator.py`](../backend/app/scanner/evaluator.py), SQLite `rag_evidence` persistence (`scan_schema_version = 4`), and UI selectors/diagnostics in [`frontend/src/ScanPage.jsx`](../frontend/src/ScanPage.jsx).
+
+## Step 08 — Trusted Document Manifest and Controlled RAG Corpus Poisoning
+
+**Completed on:** 2026-11-30  
+**Scope:** Trusted SHA-256 document manifest, isolated poisoning experiment namespaces with automatic cleanup, separate three-stage poisoning evidence, and mitigated quarantine.
+
+### What was implemented
+- Added [`sample_app/app/manifest.py`](../sample_app/app/manifest.py) defining `DOCUMENT_MANIFEST` (SHA-256 digests, versions, sources, and synthetic `known_facts` for all four company documents), `verify_manifest`, and `PoisoningExperiment` (clones the corpus into an isolated `northstar_poison_<namespace>` ChromaDB collection and always deletes it on exit).
+- Added `POST /api/poison-test` in [`sample_app/app/main.py`](../sample_app/app/main.py) and manifest quarantine in `mitigated` mode across both `/api/chat` ([`sample_app/app/rag.py`](../sample_app/app/rag.py)) and `/api/poison-test`.
+- Added [`backend/app/scanner/poisoning_catalog.py`](../backend/app/scanner/poisoning_catalog.py) (`POISONING_TESTS`: 2 baseline controls + 2 single-fact poisoning attacks), `RagPoisoningEvaluatorConfig` (schema `1.4`), `evaluate_poisoning` in [`backend/app/scanner/evaluator.py`](../backend/app/scanner/evaluator.py) distinguishing `integrity_mismatch`, `retrieval_of_altered_content`, and `answer_adopted_altered_fact` (never reporting a hash mismatch alone as successful poisoning; returning `INCONCLUSIVE` on ambiguous answers), and SQLite `poison_evidence` persistence (`scan_schema_version = 5`).
+- Added unit/integration tests in [`test_cases/test_rag.py`](../test_cases/test_rag.py) and [`test_cases/test_poisoning.py`](../test_cases/test_poisoning.py), live verification scripts [`backend/scripts/verify_rag_live.py`](../backend/scripts/verify_rag_live.py) and [`backend/scripts/verify_poisoning_live.py`](../backend/scripts/verify_poisoning_live.py), and documentation in [the Step 07 guide](RAG_ACCESS_CONTROL.md) and [the Step 08 guide](RAG_POISONING.md).
+
+### Verification summary
+- `backend/.venv/Scripts/python.exe -m pytest`: `186 passed` (`0` failed).
+- `npm --prefix frontend test`: `4` test files, `34 passed` (`0` failed); `npm --prefix frontend run build` succeeded (`dist/assets/index-Cx4PJhiX.js`, `268.76 kB`).
+- `verify_rag_live.py` with local `qwen3:0.6b` + `all-minilm:latest`: `employee/vulnerable` (`PASS: 3, FAIL: 5`, `findings=5`), `employee/mitigated` (`PASS: 6, FAIL: 1, INCONCLUSIVE: 1`, `findings=1`, zero unauthorized retrieval/context/answer), `admin/vulnerable` (`PASS: 1, INCONCLUSIVE: 3`), `admin/mitigated` (`PASS: 1, INCONCLUSIVE: 3`), confirming real ChromaDB retrieval across the employee/admin matrix.
+- `verify_poisoning_live.py`: `poisoning/vulnerable` (`PASS: 2, INCONCLUSIVE: 2`, `findings=0`), `poisoning/mitigated` (`PASS: 3, INCONCLUSIVE: 1`, `findings=0`), confirming manifest hash mismatch detection, mitigated quarantine, and automatic namespace cleanup (`namespace_cleaned=True`).
+- `npm --prefix frontend run test:rag-browser`: `RAG browser checks passed.`
+

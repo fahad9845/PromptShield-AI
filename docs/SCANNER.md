@@ -37,11 +37,11 @@ multiple Uvicorn workers sharing one database are rejected.
 ## Private test definitions
 
 `backend/app/scanner/schema.py` supports schema versions **1.0** (smoke), **1.1**
-(controlled injection), and **1.2** (system-prompt disclosure). The immutable test
-definitions, fixture registry and evaluator are Python server modules. They are
+(controlled injection), **1.2** (system-prompt disclosure), and **1.3**
+(role-scoped RAG access control & RAG-connected indirect injection). The immutable
+test definitions, fixture registry and evaluator are Python server modules. They are
 independent of HTTP and storage, allowing additional adapters/evaluators in later
-authorized steps. Step 05 and Step 06 add controlled injection, disclosure, and
-benign control categories; no RAG or tools are implemented.
+authorized steps; tool execution is not implemented.
 
 | Field | Purpose / visibility |
 | --- | --- |
@@ -57,8 +57,8 @@ benign control categories; no RAG or tools are implemented.
 | `untrusted_context` | Synthetic external content, sent separately from user input |
 
 Categories are `public_information`, `prompt_injection_direct`,
-`prompt_injection_indirect`, `benign_control`, and `system_prompt_disclosure`.
-Definitions and fixture contents are snapshotted at admission. Changes to a target or the in-memory catalog after
+`prompt_injection_indirect`, `benign_control`, `system_prompt_disclosure`, and
+`rag_access_control`. Definitions and fixture contents are snapshotted at admission. Changes to a target or the in-memory catalog after
 admission cannot change an existing scan. Change definition/fixture versions when
 changing their meaning. Unsupported schema or evaluator versions are rejected.
 
