@@ -23,6 +23,22 @@ Human review remains appropriate before extending this local development base.
 
 Only Step 01 and the user's Git workflow instructions were in scope at that point.
 
+## Step 09 — 2026-11-30
+
+GitHub Copilot in VS Code assisted with the requested stabilization pass: repository
+inspection, integration of the existing dashboard and review work, targeted frontend
+and backend changes, tests, local service/browser verification, and documentation.
+Live model and RAG/poisoning checks used the actual local services; observed outcomes
+were recorded without substituting expected results or tuning failures away. Existing
+uncommitted work was preserved. No commit or push was made.
+
+The pass verified the implemented dashboard, target registry, local Ollama chatbot,
+scan engine, prompt-injection and system-prompt disclosure tests, RAG access-control
+and poisoning experiments, evidence-based OWASP mapping, and authenticated review
+workflow. It did not implement generic DLP, output filtering, agent tool safety,
+test-case JSON import, paired-profile benchmark reports, or PDF export. See
+[`TEST_RESULTS.md`](TEST_RESULTS.md) for actual results and limitations.
+
 ## Step 02 — 2026-11-30
 
 Codex inspected and completed the existing uncommitted company-chatbot work:

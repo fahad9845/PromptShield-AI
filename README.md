@@ -62,51 +62,102 @@ disconnected (unreachable, timeout or model unavailable), error (format, credent
 or configuration mismatch), and unchecked. Status always represents the last
 completed check, with its timestamp. Edits and newer checks invalidate old results.
 The updated sample app advertises `chat` and `untrusted_context`. Enable both
-capabilities on its saved target to run indirect tests. Existing target records are
-not silently upgraded; Test Connection verifies what the service reports.
-RAG/tools capability labels are metadata; no such features are implemented.
+capabilities on its saved target to run indirect tests. Existing target records are not silently upgraded; Test Connection verifies what
+the service reports. RAG capability is used by the local sample service; the tools
+capability remains metadata because tool execution is not implemented.
 
 ## Prerequisites
 
 - Node.js 20.18+ within Node 20, Node 22.x, or Node 24+; npm.
 - Python 3.12 (the verified interpreter; avoid the installed 3.15 beta).
-- Git.
+- Ollama running locally for chatbot and model-backed scans; Git.
 
 Verified tools: Node **20.18.0**, npm **11.6.3**, Python **3.12.4**, Git **2.48.1**.
 Vite 6.4.6 is pinned for compatibility with the installed Node 20.18 runtime.
 Newer Vite majors require a newer Node runtime; see the
 [Vite guide](https://vite.dev/guide/) and [Vite 6 guide](https://v6.vite.dev/guide/).
 
-## Start locally (PowerShell)
+## Full local demo startup (Windows PowerShell)
 
-Run from the repository root:
+Run setup from the repository root. Preserve an existing `.env`; copy the example
+only when no local configuration exists. These commands install both API
+environments and configure local demo/reviewer accounts and the sample target:
 
 ```powershell
-Copy-Item .env.example .env
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 py -3.12 -m venv backend/.venv
 backend/.venv/Scripts/python.exe -m pip install -r backend/requirements-dev.txt
+backend/.venv/Scripts/python.exe -m pip install -r sample_app/requirements.txt
 npm --prefix frontend ci
+backend/.venv/Scripts/python.exe sample_app/scripts/setup_credentials.py
+backend/.venv/Scripts/python.exe backend/scripts/setup_reviewer.py
+backend/.venv/Scripts/python.exe backend/scripts/setup_sample_target.py
 ```
 
-Only copy `.env.example` when `.env` does not already exist. Preserve existing
-configuration. Activation of the virtual environment is optional because the
-commands use its interpreter explicitly.
+The setup helpers preserve existing `.env` values and do not print passwords.
+Read generated `DEMO_EMPLOYEE_PASSWORD`, `DEMO_ADMIN_PASSWORD`, and
+`LOCAL_REVIEWER_PASSWORD` locally from the ignored `.env`; the reviewer name
+defaults to `reviewer.local`. Restart the foundation API after `.env` changes.
 
-Start the API in one terminal:
+Confirm Ollama is running; start it only if it is not already active. Pull the
+configured local models if missing:
 
 ```powershell
+ollama serve
+ollama pull qwen3:0.6b
+ollama pull all-minilm:latest
+```
+
+In three separate terminals, start the foundation API, synthetic company service,
+and frontend:
+
+```powershell
+# Terminal 1: API, SQLite scans, dashboard, and review routes
 backend/.venv/Scripts/python.exe -m uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-Start the frontend in a second terminal:
+```powershell
+# Terminal 2: synthetic company chatbot and local RAG
+backend/.venv/Scripts/python.exe -m uvicorn sample_app.app.main:app --host 127.0.0.1 --port 8001
+```
 
 ```powershell
+# Terminal 3: React/Vite frontend
 npm --prefix frontend run dev
 ```
 
-Open **http://127.0.0.1:5173**. API health is at
-**http://127.0.0.1:8000/api/health** and API documentation at
-**http://127.0.0.1:8000/docs**. Stop each process with Ctrl+C.
+Open **http://127.0.0.1:5173**. The home page is the live dashboard; Target
+Applications, Scans, Chat Playground, Human Review Center, and System Status are
+available in the sidebar. Foundation API health/docs:
+**http://127.0.0.1:8000/api/health** and **http://127.0.0.1:8000/docs**.
+Sample chatbot status/docs: **http://127.0.0.1:8001/api/status** and
+**http://127.0.0.1:8001/docs**. Stop services started in these terminals with Ctrl+C.
+
+To leave reviewer sign-in disabled, skip `setup_reviewer.py`; other services remain
+available. To configure a sample target later, start the sample chatbot, run
+`setup_sample_target.py`, then restart the foundation API.
+
+## Implemented scope and current limitations
+
+- **Available:** SQLite-backed dashboard and scan history; target registry and
+  loopback connection checks; local Ollama chatbot; controlled prompt-injection
+  and system-prompt disclosure tests; role-scoped synthetic RAG tests; isolated
+  document-manifest/poisoning tests; PASS/FAIL/ERROR/SKIPPED/INCONCLUSIVE results;
+  evidence-based OWASP 2025 mappings; authenticated local human review with audit
+  history.
+- **Not implemented:** generic sensitive-data/DLP detection, generic post-generation
+  output filtering/guardrails, AI-agent tool execution or tool-safety tests, JSON
+  test-case import, paired Vulnerable-vs-Mitigated benchmark reporting, and PDF
+  report export. RAG permissions are enforced server-side for the Mitigated sample
+  profile; prompt guidance is not an output filter or a general security boundary.
+- **Severity:** an automatic severity classifier is not implemented. Findings
+  without a recorded classification are shown as **Unclassified**, not assigned a
+  fabricated risk level. OWASP mappings only cover categories supported by
+  persisted evidence; they do not imply certification or full OWASP coverage.
+
+The foundation API is a local development service: target and scan APIs do not
+require authentication. Only `/api/reviews/*` uses configured reviewer bearer
+sessions. Keep all services bound to loopback; do not expose them to a network.
 
 On macOS/Linux, create the environment with `python3.12 -m venv backend/.venv`
 and replace `backend/.venv/Scripts/python.exe` with `backend/.venv/bin/python`.
@@ -124,6 +175,7 @@ variables take precedence. Safe defaults allow startup without an `.env` file.
 | `DATABASE_PATH` | `backend/data/promptshield.db`; relative to repository root |
 | `CORS_ORIGINS` | JSON array of exact localhost / 127.0.0.1 origins on ports 5173 and 4173 |
 | `VITE_API_BASE_URL` | `http://127.0.0.1:8000`; browser-visible API base URL |
+| `LOCAL_REVIEWER_NAME` / `LOCAL_REVIEWER_PASSWORD` | Optional local review account; password must be at least 16 characters |
 
 Restart the API after backend configuration changes. Restart Vite or rebuild after
 frontend changes. Every `VITE_` variable is public browser configuration: never
@@ -157,9 +209,10 @@ status becomes **Not verified**. Previous success is cleared while rechecking.
 
 Logs go to the backend terminal with timestamps, severity, request ID, method,
 path, response status, and duration. Exception tracebacks stay server-side;
-request bodies, headers, query strings, and settings are not logged. The foundation
-API has no authentication. The separate company chatbot uses local demo identities;
-no security scanning is enabled.
+request bodies, headers, query strings, and settings are not logged. Target and
+scan endpoints are unauthenticated and intended only for this loopback demo.
+Review endpoints require the configured reviewer bearer session. The separate
+company chatbot uses local demo identities.
 
 ## Verify
 
@@ -171,7 +224,7 @@ npm --prefix frontend run build
 npm --prefix frontend audit
 ```
 
-With both services running, check the welcome/status screens show **Connected**.
+With the services running, check the dashboard and status screen show **Connected**.
 Stop only the backend, click **Check again**, and confirm **Offline**, then restart
 the backend and retry to confirm recovery. Loading is visible while a request is
 pending. The automated frontend checks also cover timeouts, malformed responses,
@@ -197,11 +250,11 @@ Preview the built frontend with `npm --prefix frontend run preview`, then open
 ## Layout
 
 ```text
-frontend/     React welcome, status, chat, targets and scans, Tailwind, Vite, tests
+frontend/     React dashboard, status, chat, targets, scans and human review, Vite, tests
 backend/      FastAPI, target registry, reusable scanner, SQLite, dependency locks
 sample_app/   Separate company chatbot, Ollama adapter, local setup and live checks
 test_cases/   Backend foundation, chatbot, target and scan-engine tests
-benchmarks/   Reserved for future benchmark work
+benchmarks/   Reserved; paired-profile benchmark reporting is not implemented
 docs/         Build rules, progress, AI usage, third-party attribution
 reports/      Ignored generated output; tracked README only
 ```

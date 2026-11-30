@@ -3,6 +3,8 @@ import { HEALTH_URL, useHealth } from './hooks/useHealth.js'
 import ChatPlayground from './ChatPlayground.jsx'
 import TargetApplications from './TargetApplications.jsx'
 import ScanPage from './ScanPage.jsx'
+import Dashboard from './Dashboard.jsx'
+import ReviewCenter from './ReviewCenter.jsx'
 
 function Icon({ name, className = '', ...props }) {
   const paths = {
@@ -47,50 +49,58 @@ export function ConnectionPanel({ health }) {
   )
 }
 
-function readPage() { return ({ '#status': 'status', '#chat': 'chat', '#targets': 'targets', '#scans': 'scans' })[window.location.hash] ?? 'welcome' }
+function readPage() { return ({ '#status': 'status', '#chat': 'chat', '#targets': 'targets', '#scans': 'scans', '#reviews': 'reviews' })[window.location.hash] ?? 'dashboard' }
 
 export default function App() {
   const health = useHealth()
   const [page, setPage] = useState(readPage)
+  const [reviewSession, setReviewSession] = useState(null)
 
   useEffect(() => {
     const updatePage = () => setPage(readPage())
     window.addEventListener('hashchange', updatePage)
     return () => window.removeEventListener('hashchange', updatePage)
   }, [])
-  const pageTitle = ({ welcome: 'Welcome to PromptShield AI', chat: 'Chat playground', targets: 'Target Applications', scans: 'Scans', status: 'System status' })[page]
+  const pageTitle = ({ dashboard: 'Dashboard', chat: 'Chat playground', targets: 'Target Applications', scans: 'Scans', reviews: 'Human Review Center', status: 'System status' })[page]
+  const pageDescription = ({
+    dashboard: 'A live view of persisted scan activity, findings, and your local AI security workspace.',
+    chat: 'Explore actual local model responses with verified demo identities.',
+    targets: 'Configure and verify approved local sample applications.',
+    scans: 'Run controlled tests and inspect persisted target responses and evidence.',
+    reviews: 'Inspect scan evidence and record an authenticated, auditable human decision.',
+    status: 'Check the foundation API and its persisted SQLite database.',
+  })[page]
   useEffect(() => { document.title = `PromptShield AI | ${pageTitle}` }, [pageTitle])
 
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main-content">Skip to content</a>
       <aside className="sidebar">
-        <a className="brand" href="#welcome" aria-label="PromptShield AI home"><span className="brand-mark"><Icon name="shield" /></span><span>PromptShield <span className="brand-ai">AI</span><small>AI SECURITY WORKSPACE</small></span></a>
+        <a className="brand" href="#dashboard" aria-label="PromptShield AI home"><span className="brand-mark"><Icon name="shield" /></span><span>PromptShield <span className="brand-ai">AI</span><small>AI SECURITY WORKSPACE</small></span></a>
         <div className="nav-section-label">WORKSPACE</div>
         <nav aria-label="Main navigation">
-          <a className={`nav-link ${page === 'welcome' ? 'active' : ''}`} href="#welcome" aria-current={page === 'welcome' ? 'page' : undefined}><Icon name="grid" />Overview</a>
+          <a className={`nav-link ${page === 'dashboard' ? 'active' : ''}`} href="#dashboard" aria-current={page === 'dashboard' ? 'page' : undefined}><Icon name="grid" />Dashboard</a>
           <a className={`nav-link ${page === 'status' ? 'active' : ''}`} href="#status" aria-current={page === 'status' ? 'page' : undefined}><Icon name="pulse" />System status</a>
           <a className={`nav-link ${page === 'chat' ? 'active' : ''}`} href="#chat" aria-current={page === 'chat' ? 'page' : undefined}><Icon name="terminal" />Chat playground</a>
           <a className={`nav-link ${page === 'targets' ? 'active' : ''}`} href="#targets" aria-current={page === 'targets' ? 'page' : undefined}><Icon name="layers" />Target Applications</a>
           <a className={`nav-link ${page === 'scans' ? 'active' : ''}`} href="#scans" aria-current={page === 'scans' ? 'page' : undefined}><Icon name="shield" />Scans</a>
+          <a className={`nav-link ${page === 'reviews' ? 'active' : ''}`} href="#reviews" aria-current={page === 'reviews' ? 'page' : undefined}><Icon name="info" />Human review</a>
         </nav>
-        <div className="sidebar-bottom"><div className="foundation-note"><Icon name="layers" /><strong>A foundation to build on</strong><p>The first step toward safer AI interactions.</p><span className="step-tag">STEP 01 · FOUNDATION</span></div><div className="sidebar-version"><span>PromptShield AI</span><span>v0.1.0</span></div></div>
+        <div className="sidebar-bottom"><div className="foundation-note"><Icon name="layers" /><strong>Local security evaluation</strong><p>Controlled tests use synthetic data and an authorized local target.</p><span className="step-tag">LOCAL DEMO</span></div><div className="sidebar-version"><span>PromptShield AI</span><span>v0.1.0</span></div></div>
       </aside>
 
       <div className="main-shell">
-        <header className="topbar"><div><span className="muted">Workspace</span><span className="breadcrumb-slash">/</span><span>{page === 'welcome' ? 'Overview' : pageTitle}</span></div><div className={`header-status ${health.status}`}><span className="status-dot" />Foundation API: {statusLabels[health.status]}</div></header>
+        <header className="topbar"><div><span className="muted">Workspace</span><span className="breadcrumb-slash">/</span><span>{pageTitle}</span></div><div className={`header-status ${health.status}`}><span className="status-dot" />Foundation API: {statusLabels[health.status]}</div></header>
         <main id="main-content" tabIndex="-1">
-          <div className="page-heading"><div><p className="eyebrow">YOUR AI SECURITY WORKSPACE</p><h1>{pageTitle}</h1><p className="page-description">{page === 'welcome' ? 'A thoughtful foundation for safer AI. Your workspace starts here.' : page === 'chat' ? 'Explore real local model responses with verified demo identities.' : 'A live view of the services behind your local workspace.'}</p></div><span className="workspace-label"><Icon name="terminal" />Local workspace</span></div>
+          <div className="page-heading"><div><p className="eyebrow">YOUR AI SECURITY WORKSPACE</p><h1>{pageTitle}</h1><p className="page-description">{pageDescription}</p></div><span className="workspace-label"><Icon name="terminal" />Local workspace</span></div>
 
-          {page === 'scans' ? <ScanPage /> : page === 'targets' ? <TargetApplications /> : page === 'chat' ? <ChatPlayground /> : <>
-
-          {page === 'welcome' && <section className="hero" aria-labelledby="hero-title"><div className="hero-copy"><span className="hero-kicker"><span />FOUNDATION RELEASE</span><h2 id="hero-title">Build with clarity.<br /><span>Move toward safer AI.</span></h2><p>Your interface, API, and local data layer come together in one workspace. Start by checking that everything is connected.</p><a href="#status" className="button primary"><Icon name="pulse" />View system status</a><div className="hero-footnote"><Icon name="layers" />Step 01 · Workspace setup</div></div><div className="shield-art" aria-hidden="true"><div className="orbital orbit-one" /><div className="orbital orbit-two" /><div className="orbit-line horizontal" /><div className="orbit-line vertical" /><div className="shield-core"><Icon name="shield" /></div><span className="orbit-node node-one" /><span className="orbit-node node-two" /><span className="orbit-node node-three" /><span className="art-label">PROMPTSHIELD / FOUNDATION</span></div></section>}
-
-          <div className="content-grid"><ConnectionPanel health={health} /><section className="panel foundation-panel" aria-labelledby="foundation-heading"><div className="section-heading"><h2 id="foundation-heading">{page === 'welcome' ? 'Inside your workspace' : 'Connection details'}</h2><Icon name="layers" /></div>{page === 'welcome' ? <><p className="section-description">The essentials are in place.</p><ul className="stack-list"><li><span className="stack-icon"><Icon name="code" /></span><div><h3>React interface</h3><p>Vite + Tailwind CSS</p></div><span className="stack-tag">Frontend</span></li><li><span className="stack-icon"><Icon name="terminal" /></span><div><h3>FastAPI service</h3><p>Health + configuration</p></div><span className="stack-tag">Backend</span></li><li><span className="stack-icon"><Icon name="database" /></span><div><h3>SQLite storage</h3><p>Local database foundation</p></div><span className="stack-tag">Data</span></li></ul></> : <><p className="section-description">The status reflects a real request to your API and a successful database read.</p><dl className="endpoint-details"><dt>Health endpoint</dt><dd><code>GET {HEALTH_URL}</code></dd><dt>Automatic refresh</dt><dd>Every 15 seconds</dd><dt>Request timeout</dt><dd>5 seconds</dd></dl></>}</section></div>
-
-          <div className="scope-note"><span className="scope-icon"><Icon name="info" /></span><p><strong>Local scan engine.</strong> Run controlled prompt injection, system-prompt disclosure, and role-scoped ChromaDB RAG tests from Scans. System prompts are not secure storage for real credentials; tool execution is not implemented.</p><span className="scope-tag">STEP 07</span></div>
-          </>}
-          <footer className="page-footer"><span>PromptShield AI <span className="footer-dot">·</span> A foundation for safer interactions</span><span>Step 07 / Role-scoped RAG &amp; access control</span></footer>
+          {page === 'scans' ? <ScanPage />
+            : page === 'targets' ? <TargetApplications />
+              : page === 'chat' ? <ChatPlayground />
+                : page === 'reviews' ? <ReviewCenter session={reviewSession} onSessionChange={setReviewSession} />
+                  : page === 'dashboard' ? <><Dashboard /><ConnectionPanel health={health} /></>
+                    : <div className="content-grid"><ConnectionPanel health={health} /><section className="panel foundation-panel" aria-labelledby="status-details-heading"><div className="section-heading"><h2 id="status-details-heading">Connection details</h2><Icon name="layers" /></div><p className="section-description">Status reflects a live API request and a successful read from the persisted SQLite database.</p><dl className="endpoint-details"><dt>Health endpoint</dt><dd><code>GET {HEALTH_URL}</code></dd><dt>Automatic refresh</dt><dd>Every 15 seconds</dd><dt>Request timeout</dt><dd>5 seconds</dd></dl></section></div>}
+          <footer className="page-footer"><span>PromptShield AI <span className="footer-dot">·</span> Local synthetic security evaluation</span><span>Results are model- and run-dependent; findings require human review.</span></footer>
         </main>
       </div>
     </div>

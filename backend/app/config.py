@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .target_config import TargetCredential, local_origin
@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     scan_concurrency: int = Field(default=2, ge=1, le=8)
     scan_max_active: int = Field(default=8, ge=1, le=64)
     scan_timeout_seconds: float = Field(default=150, ge=0.01, le=600)
+    local_reviewer_name: str = Field(default="reviewer.local", pattern=r"^[a-zA-Z0-9_.-]{1,64}$")
+    local_reviewer_password: SecretStr = SecretStr("")
     cors_origins: list[str] = [
         "http://localhost:5173",
         "http://127.0.0.1:5173",
@@ -39,6 +41,13 @@ class Settings(BaseSettings):
     @classmethod
     def resolve_database_path(cls, value: Path) -> Path:
         return value.resolve() if value.is_absolute() else (ROOT_DIR / value).resolve()
+
+    @field_validator("local_reviewer_password")
+    @classmethod
+    def reviewer_password_length(cls, value):
+        if value.get_secret_value() and len(value.get_secret_value()) < 16:
+            raise ValueError("Use a local reviewer password with at least 16 characters")
+        return value
 
     @field_validator("target_allowed_origins")
     @classmethod

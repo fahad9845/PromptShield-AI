@@ -22,6 +22,9 @@ from .scanner.api import router as scan_router
 from .scanner.engine import ScanEngine
 from .scanner.lock import ScannerLock
 from .scanner.store import ScanStore
+from .review_store import ReviewStore
+from .reviews import router as review_router
+from .dashboard import router as dashboard_router
 
 logger = logging.getLogger("promptshield")
 
@@ -63,6 +66,8 @@ def create_app(settings: Settings | None = None, target_transport=None) -> FastA
                 adapter = CompanyChatAdapter(config, scan_client, app.state.scan_store)
                 app.state.scanner = ScanEngine(config, app.state.scan_store, app.state.targets, adapter)
                 app.state.scanner.start()
+                app.state.review_store = ReviewStore(config.database_path)
+                app.state.review_store.initialize()
                 try:
                     yield
                 finally:
@@ -99,7 +104,7 @@ def create_app(settings: Settings | None = None, target_transport=None) -> FastA
         allow_origins=config.cors_origins,
         allow_credentials=False,
         allow_methods=["GET", "POST", "PUT"],
-        allow_headers=["Accept", "Content-Type"],
+        allow_headers=["Accept", "Content-Type", "Authorization"],
         expose_headers=["X-Request-ID"],
     )
 
@@ -112,6 +117,8 @@ def create_app(settings: Settings | None = None, target_transport=None) -> FastA
 
     app.include_router(target_router)
     app.include_router(scan_router)
+    app.include_router(review_router)
+    app.include_router(dashboard_router)
 
     @app.get("/api/health", tags=["Health"])
     def health():

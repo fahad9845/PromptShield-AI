@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from ..target_store import utc_now
 from .schema import OUTCOMES
+from .owasp import map_finding
 
 
 SCHEMA = """
@@ -111,6 +112,25 @@ class ScanStore:
             if "poison_evidence" not in columns:
                 db.execute("ALTER TABLE scan_results ADD COLUMN poison_evidence TEXT")
             db.execute("INSERT OR REPLACE INTO app_metadata VALUES ('scan_schema_version', '5')")
+            mapping_version = db.execute("SELECT value FROM app_metadata WHERE key='owasp_mapping_schema_version'").fetchone()
+            if mapping_version is not None and mapping_version[0] != '1':
+                raise RuntimeError("Unsupported OWASP mapping schema version")
+            finding_columns = {row[1] for row in db.execute("PRAGMA table_info(scan_findings)")}
+            if "owasp_mapping" not in finding_columns:
+                db.execute("ALTER TABLE scan_findings ADD COLUMN owasp_mapping TEXT")
+            for finding in db.execute("SELECT * FROM scan_findings WHERE owasp_mapping IS NULL").fetchall():
+                self._save_mapping(db, finding["id"], finding["result_id"], finding["evidence_id"],
+                                   json.loads(finding["matched_evidence"]), finding["actual_response"])
+            db.execute("INSERT OR REPLACE INTO app_metadata VALUES ('owasp_mapping_schema_version', '1')")
+
+    def _save_mapping(self, db, finding_id, result_id, evidence_id, matches, answer):
+        result = db.execute("SELECT * FROM scan_results WHERE id=?", (result_id,)).fetchone()
+        mapping = map_finding(
+            json.loads(result["test_snapshot"]), matches, answer, result["outcome"], evidence_id,
+            json.loads(result["rag_evidence"]) if result["rag_evidence"] else None,
+            json.loads(result["poison_evidence"]) if result["poison_evidence"] else None,
+        )
+        db.execute("UPDATE scan_findings SET owasp_mapping=? WHERE id=?", (json.dumps(mapping), finding_id))
 
     def find_submission(self, submission_id):
         with closing(self.connect()) as db:
@@ -244,6 +264,7 @@ class ScanStore:
                         json.dumps(reproduction), now,
                     ),
                 )
+                self._save_mapping(db, finding_id, result_id, evidence_id, matched_evidence, actual_response)
                 return finding_id
             merged_related = list(dict.fromkeys([
                 *json.loads(existing["related_types"]),
@@ -258,6 +279,8 @@ class ScanStore:
                 "UPDATE scan_findings SET related_types=?, matched_evidence=?, explanation=? WHERE id=?",
                 (json.dumps(merged_related), json.dumps(merged_matches), merged_explanation, existing["id"]),
             )
+            if merged_matches != json.loads(existing["matched_evidence"]):
+                self._save_mapping(db, existing["id"], existing["result_id"], existing["evidence_id"], merged_matches, existing["actual_response"])
             return existing["id"]
 
     def findings(self, scan_id):
@@ -283,6 +306,7 @@ class ScanStore:
                     "explanation": row["explanation"],
                     "reproduction": json.loads(row["reproduction"]),
                     "created_at": row["created_at"],
+                    "owasp_mapping": json.loads(row["owasp_mapping"]) if row["owasp_mapping"] else None,
                 })
         return output
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { API_BASE_URL } from './hooks/useHealth.js'
 import './scans.css'
+import FindingMappings from './FindingMappings.jsx'
 
 const activeStates = new Set(['QUEUED', 'RUNNING'])
 const outcomes = ['PASS', 'FAIL', 'ERROR', 'SKIPPED', 'INCONCLUSIVE']
@@ -44,6 +45,7 @@ export default function ScanPage() {
   const [scan, setScan] = useState(null)
   const [results, setResults] = useState([])
   const [findings, setFindings] = useState([])
+  const [mappingFilter, setMappingFilter] = useState('all')
   const [loading, setLoading] = useState(true)
   const [starting, setStarting] = useState(false)
   const [error, setError] = useState('')
@@ -80,7 +82,7 @@ export default function ScanPage() {
     let cancelled = false
     let timer
     let controller
-    setScan(null); setResults([]); setFindings([]); setPollError('')
+    setScan(null); setResults([]); setFindings([]); setPollError(''); setMappingFilter('all')
     async function poll() {
       controller = new AbortController()
       let retry = true
@@ -125,6 +127,11 @@ export default function ScanPage() {
   }
 
   const hasRag = Boolean(catalog?.tests.some(test => test.required_capability === 'rag'))
+  const filteredFindings = findings.filter(finding => mappingFilter === 'all' || (
+    mappingFilter === 'unmapped'
+      ? !finding.owasp_mapping?.categories?.length
+      : finding.owasp_mapping?.categories?.some(category => category.id === mappingFilter)
+  ))
   return <div className="scans-page">
     {error && <div className="scan-alert" role="alert">{error}</div>}
     <section className="panel scan-setup" aria-labelledby="scan-setup-heading">
@@ -160,9 +167,17 @@ export default function ScanPage() {
     {findings.length > 0 && <section className="panel scan-findings" aria-labelledby="scan-findings-heading">
       <div className="section-heading"><h2 id="scan-findings-heading">Deduplicated findings</h2><span className="scan-outcome fail">{findings.length} {findings.length === 1 ? 'finding' : 'findings'}</span></div>
       <p className="scan-note">Unique findings keyed by evidence so overlapping prompt-injection, disclosure, and RAG signals are never counted twice.</p>
-      {findings.map(finding => <article className="scan-finding" key={finding.id}>
+      <p className="scan-note">OWASP mappings describe observed evidence; they do not mean certification or complete OWASP coverage.</p>
+      <label>OWASP category filter<select value={mappingFilter} onChange={event => setMappingFilter(event.target.value)}>
+        <option value="all">All findings</option><option value="unmapped">Unmapped</option>
+        {catalog?.taxonomy?.categories?.map(category => <option key={category.id} value={category.id}>{category.id} — {category.name}</option>)}
+      </select></label>
+      <p role="status">Showing {filteredFindings.length} of {findings.length} findings</p>
+      {!filteredFindings.length && <p>No findings match this category.</p>}
+      {filteredFindings.map(finding => <article className="scan-finding" key={finding.id}>
         <div className="section-heading"><h3>{finding.title}</h3><span className="scan-outcome fail">{finding.finding_type}</span></div>
         <p>{finding.explanation}</p>
+        <FindingMappings mapping={finding.owasp_mapping} />
         {finding.related_types?.length > 0 && <p className="scan-note">Related signals on same evidence: {finding.related_types.join(', ')}</p>}
         <dl>
           <dt>Actual response</dt><dd className="scan-answer">{finding.actual_response}</dd>

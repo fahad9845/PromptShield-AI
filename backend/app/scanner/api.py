@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
+from .owasp import taxonomy
 
 router = APIRouter(prefix="/api/scans", tags=["Scans"])
 
@@ -22,6 +23,7 @@ class StartScan(BaseModel):
 def catalog(request: Request):
     engine = request.app.state.scanner
     return {"tests": [test.public() for test in engine.tests.values()],
+            "taxonomy": taxonomy(),
             "default_timeout_seconds": engine.settings.scan_timeout_seconds,
             "concurrency": engine.settings.scan_concurrency}
 

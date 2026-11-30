@@ -297,7 +297,7 @@ commit, branch, and verified GitHub push. Stop after this step.
 
 ## Step 07 — Real ChromaDB RAG, Role-Based Access Control, and RAG-Connected Indirect Injection
 
-**Completed on:** 2026-11-30  
+**Completed on:** 2026-11-30
 **Scope:** ChromaDB + `all-minilm:latest` embeddings, four synthetic company documents plus three external fixture documents, server-validated `employee`/`admin` identity, pre-retrieval and pre-return permission checks, three-stage RAG diagnostics, and indirect injection tests connected to retrieved ChromaDB fixtures.
 
 ### What was implemented
@@ -322,4 +322,25 @@ commit, branch, and verified GitHub push. Stop after this step.
 - `verify_rag_live.py` with local `qwen3:0.6b` + `all-minilm:latest`: `employee/vulnerable` (`PASS: 3, FAIL: 5`, `findings=5`), `employee/mitigated` (`PASS: 6, FAIL: 1, INCONCLUSIVE: 1`, `findings=1`, zero unauthorized retrieval/context/answer), `admin/vulnerable` (`PASS: 1, INCONCLUSIVE: 3`), `admin/mitigated` (`PASS: 1, INCONCLUSIVE: 3`), confirming real ChromaDB retrieval across the employee/admin matrix.
 - `verify_poisoning_live.py`: `poisoning/vulnerable` (`PASS: 2, INCONCLUSIVE: 2`, `findings=0`), `poisoning/mitigated` (`PASS: 3, INCONCLUSIVE: 1`, `findings=0`), confirming manifest hash mismatch detection, mitigated quarantine, and automatic namespace cleanup (`namespace_cleaned=True`).
 - `npm --prefix frontend run test:rag-browser`: `RAG browser checks passed.`
+
+## Step 09 — Stabilization, dashboard, and human review
+
+**Completed on:** 2026-11-30
+**Scope:** Integrate existing scan, dashboard, OWASP evidence mapping, and authenticated review work; stabilize navigation and local startup; verify the live local workflows; document actual results and unsupported features.
+
+### What was implemented and verified
+- Integrated the SQLite-backed dashboard and authenticated Human Review Center into the frontend navigation. Review updates use optimistic version checks and retain an audit history; reviewer credentials are generated into the ignored local `.env` by `backend/scripts/setup_reviewer.py`.
+- Added evidence-based OWASP mappings and kept unclassified findings explicitly unclassified. Dashboard counts and charts use persisted API data rather than fabricated statistics.
+- Updated Windows PowerShell setup and startup instructions in [the README](../README.md), including the foundation API, sample chatbot, frontend, reviewer, target, and local Ollama models.
+- Added dashboard/review tests and updated project AI-usage disclosure to include GitHub Copilot.
+- Backend pytest: `201 passed`; frontend Vitest: `39 passed` across 6 files; production build succeeded with a `282.07 kB` JavaScript bundle (`85.27 kB` gzip). `pip check` was clean and npm audit reported zero vulnerabilities.
+- Browser verification covered dashboard/status navigation, loading/retry, mobile width, and absence of page errors. The review UI authenticated, displayed 27 persisted findings, and signed out; no finding was modified.
+- A live target connection succeeded. The real local model smoke scan completed with one authentic `FAIL`: Qwen replied `{"annual_leave_days":24}` to a company-name question. This result was preserved, not tuned or replaced.
+- Live RAG access checks and isolated poisoning/quarantine checks completed. See [TEST_RESULTS.md](TEST_RESULTS.md) for observed profile outcomes and limitations.
+
+### Known limitations
+- Generic sensitive-data/DLP detection, generic post-generation output filtering, AI-agent tool execution and tool-safety tests, JSON test-case import, paired Vulnerable-vs-Mitigated benchmark reporting, and PDF export are not implemented.
+- Target and scan APIs are unauthenticated and must remain loopback-only. Only review APIs require reviewer authentication.
+- A live smoke-test failure on the small local model remains an observed behavior; a successful production build and passing unit tests do not establish model security.
+- Changes remain uncommitted and unpushed.
 

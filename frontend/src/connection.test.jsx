@@ -78,11 +78,11 @@ describe('actual health response drives the displayed connection status', () => 
     expect(fetch).toHaveBeenCalledTimes(1)
   })
 
-  it('supports the status view and browser hash navigation', async () => {
+  it('opens the live dashboard and supports browser hash navigation', async () => {
     fetch.mockResolvedValue(response())
     render(<App />)
     await flush()
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Welcome')
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Dashboard')
     await act(async () => {
       window.location.hash = '#status'
       window.dispatchEvent(new HashChangeEvent('hashchange'))
