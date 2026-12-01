@@ -234,21 +234,71 @@ class ScanStore:
             row = db.execute("SELECT * FROM scans WHERE id=?", (scan_id,)).fetchone()
             if row is None:
                 return None
-            results = db.execute("SELECT status, outcome FROM scan_results WHERE scan_id=?", (scan_id,)).fetchall()
+            results = db.execute(
+                "SELECT status, outcome, test_snapshot FROM scan_results WHERE scan_id=? ORDER BY position ASC",
+                (scan_id,),
+            ).fetchall()
             findings_count = db.execute("SELECT COUNT(*) FROM scan_findings WHERE scan_id=?", (scan_id,)).fetchone()[0]
         target, config = json.loads(row["target_snapshot"]), json.loads(row["config_snapshot"])
         complete = sum(item["status"] == "COMPLETED" for item in results)
+        running_item = next((item for item in results if item["status"] == "RUNNING"), None)
+        queued_item = next((item for item in results if item["status"] == "QUEUED"), None)
+        active_item = running_item or queued_item
+        current_test = None
+        if active_item and active_item["test_snapshot"]:
+            snap = json.loads(active_item["test_snapshot"])
+            current_test = {"id": snap.get("id"), "description": snap.get("description")}
+        elapsed_ms = row["duration_ms"] or 0
+        if row["started_at"] and not row["finished_at"]:
+            elapsed_ms = max(0, round((datetime.fromisoformat(utc_now()) - datetime.fromisoformat(row["started_at"])).total_seconds() * 1000))
+        raw_status = row["status"]
+        if raw_status == "QUEUED":
+            display_status = "Ready"
+        elif raw_status == "RUNNING":
+            display_status = "Running"
+        elif raw_status == "INTERRUPTED":
+            display_status = "Cancelled" if "cancelled" in (row["explanation"] or "").lower() else "Failed"
+        elif results and all(item["outcome"] == "ERROR" for item in results):
+            display_status = "Failed"
+        else:
+            display_status = "Completed"
         return {
-            "id": row["id"], "request_id": row["request_id"], "status": row["status"],
+            "id": row["id"], "request_id": row["request_id"], "status": raw_status,
+            "display_status": display_status,
             "target_id": target["id"], "target_name": target["name"], "target_profile": config["profile"],
             "model_settings": target["model_settings"], "timeout_seconds": config["timeout_seconds"],
             "total": len(results), "completed": complete,
             "running": sum(item["status"] == "RUNNING" for item in results),
             "progress_percent": round(100 * complete / len(results)) if results else 0,
+            "current_test": current_test,
+            "elapsed_ms": elapsed_ms,
             "outcomes": {name: sum(item["outcome"] == name for item in results) for name in OUTCOMES},
             "findings_count": findings_count,
             **{key: row[key] for key in ("created_at", "started_at", "finished_at", "duration_ms", "explanation")},
         }
+
+    def cancel_scan(self, scan_id):
+        now = utc_now()
+        with closing(self.connect()) as db, db:
+            row = db.execute("SELECT * FROM scans WHERE id=?", (scan_id,)).fetchone()
+            if row is None:
+                return None
+            if row["status"] not in ("QUEUED", "RUNNING"):
+                return self.status(scan_id)
+            db.execute(
+                """UPDATE scan_results SET status='COMPLETED', outcome='SKIPPED',
+                   explanation='Skipped because scan was cancelled by user.', finished_at=?
+                   WHERE scan_id=? AND status IN ('QUEUED', 'RUNNING')""",
+                (now, scan_id),
+            )
+            started = row["started_at"] or row["created_at"]
+            duration = max(0, round((datetime.fromisoformat(now) - datetime.fromisoformat(started)).total_seconds() * 1000))
+            db.execute(
+                """UPDATE scans SET status='INTERRUPTED', finished_at=?, duration_ms=?,
+                   explanation='Scan cancelled by user.' WHERE id=?""",
+                (now, duration, scan_id),
+            )
+        return self.status(scan_id)
 
     def recent(self, limit=20):
         with closing(self.connect()) as db:

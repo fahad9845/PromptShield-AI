@@ -8,7 +8,7 @@ const activeStates = new Set(['QUEUED', 'RUNNING'])
 const outcomes = ['PASS', 'FAIL', 'ERROR', 'SKIPPED', 'INCONCLUSIVE']
 
 async function getJson(path, controller, init = {}) {
-  const timeout = setTimeout(() => controller.abort(), 5000)
+  const timeout = setTimeout(() => controller.abort(), 15000)
   try {
     const response = await fetch(`${API_BASE_URL}/api/${path}`, { ...init, cache: 'no-store', signal: controller.signal, headers: { 'Content-Type': 'application/json' } })
     if (response.status === 204) return null
@@ -16,6 +16,23 @@ async function getJson(path, controller, init = {}) {
     if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'The scan request failed.')
     return data
   } finally { clearTimeout(timeout) }
+}
+
+function formatDuration(ms) {
+  const totalSec = Math.max(0, Math.floor((ms || 0) / 1000))
+  const mins = Math.floor(totalSec / 60)
+  const secs = totalSec % 60
+  return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`
+}
+
+function humanScanStatus(scan) {
+  if (!scan) return 'Ready'
+  if (scan.display_status) return scan.display_status
+  if (scan.status === 'QUEUED') return 'Ready'
+  if (scan.status === 'RUNNING') return 'Running'
+  if (scan.status === 'COMPLETED') return 'Completed'
+  if (scan.status === 'INTERRUPTED') return 'Failed'
+  return scan.status
 }
 
 function message(error) {
@@ -49,13 +66,17 @@ export default function ScanPage({ initialTab = 'suites' }) {
   const [profile, setProfile] = useState('vulnerable')
   const [suite, setSuite] = useState('smoke')
   const [timeout, setTimeoutValue] = useState(150)
-  const [selected, setSelected] = useState('')
+  const [selected, setSelected] = useState(() => {
+    try { return window.localStorage.getItem('promptshield.selectedScanId') || '' } catch { return '' }
+  })
   const [scan, setScan] = useState(null)
   const [results, setResults] = useState([])
   const [findings, setFindings] = useState([])
   const [mappingFilter, setMappingFilter] = useState('all')
   const [loading, setLoading] = useState(true)
   const [starting, setStarting] = useState(false)
+  const [cancelling, setCancelling] = useState(false)
+  const [elapsedMs, setElapsedMs] = useState(0)
   const [error, setError] = useState('')
   const [pollError, setPollError] = useState('')
   const [refresh, setRefresh] = useState(0)
@@ -76,7 +97,7 @@ export default function ScanPage({ initialTab = 'suites' }) {
       setTargets(items); setCatalog(tests); setHistory(scans)
       setTargetId(current => current || items[0]?.id || '')
       setTimeoutValue(tests.default_timeout_seconds)
-      setSelected(current => current || scans[0]?.id || '')
+      setSelected(current => (current && scans.some(s => s.id === current) ? current : scans[0]?.id || ''))
     } catch (failure) {
       if (boot.current === controller) setError(message(failure))
     } finally { if (boot.current === controller) setLoading(false) }
@@ -90,11 +111,30 @@ export default function ScanPage({ initialTab = 'suites' }) {
   }, [load])
 
   useEffect(() => {
+    try {
+      if (selected) window.localStorage.setItem('promptshield.selectedScanId', selected)
+    } catch { /* ignore */ }
+  }, [selected])
+
+  useEffect(() => {
+    if (!scan) { setElapsedMs(0); return }
+    if (!activeStates.has(scan.status)) {
+      setElapsedMs(scan.duration_ms ?? scan.elapsed_ms ?? 0)
+      return
+    }
+    const baseElapsed = scan.elapsed_ms ?? 0
+    const syncAt = Date.now()
+    setElapsedMs(baseElapsed)
+    const ticker = setInterval(() => setElapsedMs(baseElapsed + (Date.now() - syncAt)), 1000)
+    return () => clearInterval(ticker)
+  }, [scan?.id, scan?.status, scan?.elapsed_ms, scan?.duration_ms])
+
+  useEffect(() => {
     if (!selected) return
     let cancelled = false
     let timer
     let controller
-    setScan(null); setResults([]); setFindings([]); setPollError(''); setMappingFilter('all')
+    setPollError(''); setMappingFilter('all')
     async function poll() {
       controller = new AbortController()
       let retry = true
@@ -118,6 +158,7 @@ export default function ScanPage({ initialTab = 'suites' }) {
 
   async function start(event) {
     event.preventDefault()
+    if (starting) return
     setStarting(true); setError('')
     const controller = new AbortController()
     submit.current = controller
@@ -129,12 +170,31 @@ export default function ScanPage({ initialTab = 'suites' }) {
       const created = await getJson('scans', controller, { method: 'POST', body: JSON.stringify({ ...body, submission_id: pendingSubmission.current.id }) })
       if (submit.current !== controller) return
       pendingSubmission.current = null
+      setScan(created); setResults([]); setFindings([])
       setHistory(current => [created, ...current.filter(item => item.id !== created.id)].slice(0, 20))
       setSelected(created.id); setRefresh(value => value + 1)
     } catch (failure) {
       if (submit.current === controller) setError(`${message(failure)} Retrying the same configuration reuses this submission ID.`)
     } finally {
       if (submit.current === controller) { submit.current = null; setStarting(false) }
+    }
+  }
+
+  async function cancelScan() {
+    if (!scan || !activeStates.has(scan.status) || cancelling) return
+    setCancelling(true); setError('')
+    const controller = new AbortController()
+    try {
+      const updated = await getJson(`scans/${scan.id}/cancel`, controller, { method: 'POST' })
+      if (updated) {
+        setScan(updated)
+        setHistory(current => [updated, ...current.filter(item => item.id !== updated.id)].slice(0, 20))
+        setRefresh(value => value + 1)
+      }
+    } catch (failure) {
+      setError(message(failure))
+    } finally {
+      setCancelling(false)
     }
   }
 
@@ -211,7 +271,9 @@ export default function ScanPage({ initialTab = 'suites' }) {
         <label>Target application<select aria-label="Target application" value={targetId} onChange={event => setTargetId(event.target.value)} required><option value="">Choose a saved target</option>{targets.map(target => <option key={target.id} value={target.id}>{target.name}</option>)}</select></label>
         <label>Target profile<select aria-label="Target profile" value={profile} onChange={event => setProfile(event.target.value)}><option value="vulnerable">Vulnerable</option><option value="mitigated">Mitigated (RAG + output filtering + tool gates)</option></select></label>
         <label>Test timeout (seconds)<input type="number" min="0.01" max={catalog?.default_timeout_seconds ?? 150} step="0.01" value={timeout} onChange={event => setTimeoutValue(event.target.value)} required /></label>
-        <button className="button primary" disabled={!targetId || !catalog}>{starting ? 'Starting…' : 'Start scan'}</button>
+        <button className="button primary" disabled={!targetId || !catalog || starting}>
+          {starting ? 'Starting…' : 'Start scan'}
+        </button>
       </fieldset></form>
       {loading ? <p role="status">Loading scan configuration…</p> : !targets.length ? <p><a href="#targets">Add a target application</a> before starting a scan.</p> : <p className="scan-note">{catalog?.tests.length ?? 0} tests available · Up to {catalog?.concurrency ?? 0} tests run concurrently. Results are saved automatically.</p>}
       <details className="scan-import-panel">
@@ -244,6 +306,11 @@ export default function ScanPage({ initialTab = 'suites' }) {
       <div className="section-heading">
         <h2 id="scan-progress-heading">Scan progress</h2>
         <div className="scan-report-actions">
+          {activeStates.has(scan.status) && (
+            <button type="button" className="button secondary small" disabled={cancelling} onClick={cancelScan}>
+              {cancelling ? 'Cancelling…' : 'Cancel scan'}
+            </button>
+          )}
           <a className="button secondary small" href={`${API_BASE_URL}/api/scans/${scan.id}/report?format=html`} target="_blank" rel="noreferrer">Export HTML</a>
           <a className="button secondary small" href={`${API_BASE_URL}/api/scans/${scan.id}/report?format=pdf`} target="_blank" rel="noreferrer">Export PDF</a>
           <a className="button secondary small" href={`${API_BASE_URL}/api/scans/${scan.id}/report?format=json`} target="_blank" rel="noreferrer">Export JSON</a>
@@ -254,6 +321,17 @@ export default function ScanPage({ initialTab = 'suites' }) {
           <strong>Scoring formula:</strong> Pass Rate = PASS / (PASS + FAIL). Unsupported or errored probes are reported separately and never counted as passed. Automated probes cannot guarantee coverage of every novel vulnerability.
         </p>
       </div>
+      <div className="bench-kpis" style={{ marginBottom: '12px' }}>
+        <article className="bench-kpi"><span>Progress</span><strong>{scan.total ? Math.round((scan.completed / scan.total) * 100) : 0}% ({scan.completed}/{scan.total})</strong></article>
+        <article className="bench-kpi"><span>Passed / Failed / Errors</span><strong>{scan.outcomes.PASS} / {scan.outcomes.FAIL} / {scan.outcomes.ERROR}</strong></article>
+        <article className="bench-kpi"><span>Elapsed Time</span><strong>{formatDuration(elapsedMs)}</strong></article>
+        <article className="bench-kpi"><span>Status</span><strong>{humanScanStatus(scan)}</strong></article>
+      </div>
+      {activeStates.has(scan.status) && scan.current_test && (
+        <p className="scan-note" style={{ marginBottom: '8px' }}>
+          <strong>Currently executing:</strong> {scan.current_test.description || scan.current_test.id}
+        </p>
+      )}
       <p>{scan.target_name} · {scan.target_profile} · {scan.completed} of {scan.total} tests finished{typeof scan.findings_count === 'number' ? ` · ${scan.findings_count} deduplicated ${scan.findings_count === 1 ? 'finding' : 'findings'}` : ''}</p>
       <progress aria-label="Scan progress" value={scan.completed} max={scan.total || 1} />
       {scan.explanation && <p>{scan.explanation}</p>}

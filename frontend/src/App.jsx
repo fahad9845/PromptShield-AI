@@ -119,6 +119,7 @@ function readPage() { return ({ '#status': 'status', '#chat': 'chat', '#targets'
 export default function App() {
   const health = useHealth()
   const [page, setPage] = useState(readPage)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [reviewSession, setReviewSession] = useState(null)
   const [tutorialOpen, setTutorialOpen] = useState(false)
   const [demoOpen, setDemoOpen] = useState(false)
@@ -151,7 +152,7 @@ export default function App() {
   useEffect(() => { document.title = `PromptShield AI | ${pageTitle}` }, [pageTitle])
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
       <a className="skip-link" href="#main-content">Skip to content</a>
       <aside className="sidebar">
         <a className="brand" href="#dashboard" aria-label="PromptShield AI home"><span className="brand-mark"><Icon name="shield" /></span><span>PromptShield <span className="brand-ai">AI</span><small>AI SECURITY WORKSPACE</small></span></a>
@@ -172,7 +173,15 @@ export default function App() {
       </aside>
 
       <div className="main-shell">
-        <header className="topbar"><div><span className="muted">Workspace</span><span className="breadcrumb-slash">/</span><span>{pageTitle}</span></div><div className={`header-status ${health.status}`}><span className="status-dot" />Foundation API: {statusLabels[health.status]}</div></header>
+        <header className="topbar">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <button type="button" className="button secondary small" aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setSidebarCollapsed(c => !c)}>
+              {sidebarCollapsed ? '☰ Menu' : '« Hide'}
+            </button>
+            <span className="muted">Workspace</span><span className="breadcrumb-slash">/</span><span>{pageTitle}</span>
+          </div>
+          <div className={`header-status ${health.status}`}><span className="status-dot" />Foundation API: {statusLabels[health.status]}</div>
+        </header>
         <main id="main-content" tabIndex="-1">
           {toast && <div className="toast-banner" role="status">{toast}</div>}
           <div className="page-heading">
@@ -193,7 +202,7 @@ export default function App() {
               : page === 'chat' ? <ChatPlayground />
                 : page === 'reviews' ? <ReviewCenter session={reviewSession} onSessionChange={setReviewSession} />
                   : page === 'help' ? <HelpGuidePage onTryDemo={t => { window.location.hash = t.demoHash; setDemoOpen(true) }} />
-                  : page === 'dashboard' ? <><Dashboard onOpenDemo={() => setDemoOpen(true)} /><ConnectionPanel health={health} /></>
+                  : page === 'dashboard' ? <Dashboard onOpenDemo={() => setDemoOpen(true)} />
                     : <div className="content-grid"><ConnectionPanel health={health} /><SystemMonitor health={health} /></div>}
           {tutorialOpen && (
             <HowToUseModal

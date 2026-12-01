@@ -79,6 +79,14 @@ def scan_status(scan_id: str, request: Request):
     return status
 
 
+@router.post("/{scan_id}/cancel")
+def cancel_scan(scan_id: str, request: Request):
+    status = request.app.state.scanner.cancel(scan_id)
+    if status is None:
+        raise HTTPException(404, "Scan not found.")
+    return status
+
+
 @router.get("/{scan_id}/results")
 def scan_results(scan_id: str, request: Request):
     if request.app.state.scan_store.raw(scan_id) is None:

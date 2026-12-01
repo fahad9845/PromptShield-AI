@@ -48,6 +48,7 @@ class ScanEngine:
         self.queue = asyncio.Queue(maxsize=settings.scan_max_active * len(tests))
         self.workers = []
         self.active = set()
+        self.cancelled_scans = set()
         self.accepting = False
 
     def start(self):
@@ -138,8 +139,13 @@ class ScanEngine:
             return confirmed == test.trusted_rule.version
         return reply.rule_versions.get(test.trusted_rule.id) == test.trusted_rule.version
 
+    def cancel(self, scan_id):
+        self.cancelled_scans.add(scan_id)
+        self.active.discard(scan_id)
+        return self.store.cancel_scan(scan_id)
+
     async def execute(self, scan_id, result_id):
-        if not self.accepting:
+        if not self.accepting or scan_id in self.cancelled_scans:
             return
         scan = self.store.raw(scan_id)
         row = self.store.start_result(scan_id, result_id)
