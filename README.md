@@ -137,23 +137,17 @@ To leave reviewer sign-in disabled, skip `setup_reviewer.py`; other services rem
 available. To configure a sample target later, start the sample chatbot, run
 `setup_sample_target.py`, then restart the foundation API.
 
-## Implemented scope and current limitations
+## Implemented scope
 
-- **Available:** SQLite-backed dashboard and scan history; target registry and
-  loopback connection checks; local Ollama chatbot; controlled prompt-injection
-  and system-prompt disclosure tests; role-scoped synthetic RAG tests; isolated
-  document-manifest/poisoning tests; PASS/FAIL/ERROR/SKIPPED/INCONCLUSIVE results;
-  evidence-based OWASP 2025 mappings; authenticated local human review with audit
-  history.
-- **Not implemented:** generic sensitive-data/DLP detection, generic post-generation
-  output filtering/guardrails, AI-agent tool execution or tool-safety tests, JSON
-  test-case import, paired Vulnerable-vs-Mitigated benchmark reporting, and PDF
-  report export. RAG permissions are enforced server-side for the Mitigated sample
-  profile; prompt guidance is not an output filter or a general security boundary.
-- **Severity:** an automatic severity classifier is not implemented. Findings
-  without a recorded classification are shown as **Unclassified**, not assigned a
-  fabricated risk level. OWASP mappings only cover categories supported by
-  persisted evidence; they do not imply certification or full OWASP coverage.
+- **Available:**
+  - **Module 1 (Target Application Connector):** SQLite-backed target registry, loopback-only validation, credential isolation, and read-only health/capability checks (`chat`, `untrusted_context`, `rag`, `tools`).
+  - **Modules 2 & 3 (Security Testing Framework & Prompt Injection):** Modular scan engine with smoke, direct/indirect prompt injection, system-prompt disclosure, and unseen JSON / Garak / PyRIT safe test-set import (`POST /api/scans/import`).
+  - **Module 4 (RAG Security Scanner & RAG Test Lab):** Role-scoped ChromaDB retrieval tests, isolated SHA-256 manifest corpus poisoning experiments, and the integrated `external-rag` side-by-side **RAG Test** (`/#rag-test`) + 5-Stage RAG Firewall Pipeline.
+  - **Module 5 (Sensitive Data & Output Filtering):** Controlled synthetic canary markers and post-generation DLP/output redaction (`sample_app/app/guardrails.py`), mapped to `LLM02:2025`.
+  - **Module 6 (Agent & Sandboxed Tool Safety):** In-memory mock tools (`sample_app/app/tools.py`) with role authorization and human confirmation gates in `mitigated` mode, mapped to `LLM06:2025`.
+  - **Module 7 (Risk Classification & Human Review):** Automatic severity classifier (`Critical`, `High`, `Medium`, `Low`), evidence-based OWASP 2025 mappings, actionable mitigations, and authenticated Human Review Center with append-only audit history.
+  - **Module 8 (Dashboard, Benchmarks & Reports):** Persisted scan metrics, pass-rate trends, paired Vulnerable-vs-Mitigated & cross-model benchmarks (`/#scans` → Benchmarks), and exportable **HTML & PDF** vulnerability reports.
+  - **Real-Time Prompt Firewall & Garak-Aligned LLM Scan:** Rule-Based Engine + TF-IDF ML Classifier + Risk Score Engine (`/#firewall`), live model reaction comparison, and auto-detecting Garak-aligned LLM vulnerability scanning (`/#llm-scan`).
 
 The foundation API is a local development service: target and scan APIs do not
 require authentication. Only `/api/reviews/*` uses configured reviewer bearer

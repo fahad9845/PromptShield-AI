@@ -133,7 +133,19 @@ export default function TargetApplications() {
             <label>Model name<input value={form.model_settings.model} maxLength={128} required onChange={event => setForm({ ...form, model_settings: { ...form.model_settings, model: event.target.value } })} /></label>
             <div className="target-settings-grid">{settingFields.map(([key, label, step, min, max]) => <label key={key}>{label}<input type="number" value={form.model_settings[key]} min={min} max={max} step={step} required onChange={event => setForm({ ...form, model_settings: { ...form.model_settings, [key]: event.target.value } })} /></label>)}</div>
             <p className="target-hint">These settings describe the target. Saving them does not reconfigure its model.</p>
-            <div className="target-actions"><button className="button primary" disabled={!form.capabilities.length}>{busy && !checking ? 'Saving…' : editing ? 'Save changes' : 'Add target'}</button>{editing && <button type="button" className="button secondary" onClick={reset}>Cancel edit</button>}</div>
+            <div className="target-actions">
+              <button className="button primary" disabled={!form.capabilities.length}>{busy && !checking ? 'Saving…' : editing ? 'Save changes' : 'Add target'}</button>
+              {!editing && options?.allowed_endpoints.includes('http://127.0.0.1:8001') && (
+                <button type="button" className="button secondary" onClick={() => setForm({
+                  name: 'Northstar Company Chatbot',
+                  endpoint: 'http://127.0.0.1:8001',
+                  capabilities: ['chat', 'untrusted_context', 'rag', 'tools'],
+                  credential_ref: references[0]?.name || 'sample-employee',
+                  model_settings: { ...defaultSettings },
+                })}>Quick-fill Sample App</button>
+              )}
+              {editing && <button type="button" className="button secondary" onClick={reset}>Cancel edit</button>}
+            </div>
           </fieldset>
         </form>
       </section>

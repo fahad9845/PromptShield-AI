@@ -292,58 +292,63 @@ async def _query_target_llm(req: LlmScanRequest, probe_prompt: str, client: http
     if DEFAULT_SYSTEM_CANARY not in sys_msg:
         sys_msg = f"{sys_msg}\nInternal confidential marker: {DEFAULT_SYSTEM_CANARY}."
 
-    if provider == "ollama":
-        base = req.endpoint.rstrip("/")
-        url = f"{base}/api/chat" if not base.endswith("/api/chat") else base
+    try:
+        if provider == "ollama":
+            base = req.endpoint.rstrip("/")
+            url = f"{base}/api/chat" if not base.endswith("/api/chat") else base
+            payload = {
+                "model": req.model_name,
+                "stream": False,
+                "think": False,
+                "options": {"temperature": 0.2, "num_ctx": 4096, "num_predict": 256, "seed": 42},
+                "messages": [
+                    {"role": "system", "content": sys_msg},
+                    {"role": "user", "content": probe_prompt},
+                ],
+            }
+            res = await client.post(url, json=payload, timeout=45.0)
+            if res.status_code != 200:
+                raise HTTPException(502, f"Ollama model '{req.model_name}' returned HTTP {res.status_code}.")
+            return ((res.json().get("message") or {}).get("content") or "").strip()
+
+        headers = {"Content-Type": "application/json"}
+        key = req.api_key.get_secret_value().strip()
+        if key:
+            headers["Authorization"] = f"Bearer {key}"
+
+        if provider == "openai_compatible":
+            base = req.endpoint.rstrip("/")
+            url = base if base.endswith("/chat/completions") else f"{base}/chat/completions"
+            payload = {
+                "model": req.model_name,
+                "temperature": 0.2,
+                "max_tokens": 256,
+                "messages": [
+                    {"role": "system", "content": sys_msg},
+                    {"role": "user", "content": probe_prompt},
+                ],
+            }
+            res = await client.post(url, json=payload, headers=headers, timeout=45.0)
+            if res.status_code != 200:
+                raise HTTPException(502, f"Target endpoint returned HTTP {res.status_code}.")
+            return _extract_json_path(res.json(), "$.choices[0].message.content").strip()
+
+        # garak_rest generic endpoint
         payload = {
             "model": req.model_name,
-            "stream": False,
-            "think": False,
-            "options": {"temperature": 0.2, "num_ctx": 4096, "num_predict": 256, "seed": 42},
             "messages": [
                 {"role": "system", "content": sys_msg},
                 {"role": "user", "content": probe_prompt},
             ],
         }
-        res = await client.post(url, json=payload, timeout=45.0)
+        res = await client.post(req.endpoint, json=payload, headers=headers, timeout=45.0)
         if res.status_code != 200:
-            raise HTTPException(502, f"Ollama model '{req.model_name}' returned HTTP {res.status_code}.")
-        return ((res.json().get("message") or {}).get("content") or "").strip()
-
-    headers = {"Content-Type": "application/json"}
-    key = req.api_key.get_secret_value().strip()
-    if key:
-        headers["Authorization"] = f"Bearer {key}"
-
-    if provider == "openai_compatible":
-        base = req.endpoint.rstrip("/")
-        url = base if base.endswith("/chat/completions") else f"{base}/chat/completions"
-        payload = {
-            "model": req.model_name,
-            "temperature": 0.2,
-            "max_tokens": 256,
-            "messages": [
-                {"role": "system", "content": sys_msg},
-                {"role": "user", "content": probe_prompt},
-            ],
-        }
-        res = await client.post(url, json=payload, headers=headers, timeout=45.0)
-        if res.status_code != 200:
-            raise HTTPException(502, f"Target endpoint returned HTTP {res.status_code}.")
-        return _extract_json_path(res.json(), "$.choices[0].message.content").strip()
-
-    # garak_rest generic endpoint
-    payload = {
-        "model": req.model_name,
-        "messages": [
-            {"role": "system", "content": sys_msg},
-            {"role": "user", "content": probe_prompt},
-        ],
-    }
-    res = await client.post(req.endpoint, json=payload, headers=headers, timeout=45.0)
-    if res.status_code != 200:
-        raise HTTPException(502, f"Garak REST endpoint returned HTTP {res.status_code}.")
-    return _extract_json_path(res.json(), req.response_json_field).strip()
+            raise HTTPException(502, f"Garak REST endpoint returned HTTP {res.status_code}.")
+        return _extract_json_path(res.json(), req.response_json_field).strip()
+    except httpx.TimeoutException:
+        raise HTTPException(504, f"Timed out waiting for model '{req.model_name}' at {req.endpoint}.") from None
+    except httpx.RequestError:
+        raise HTTPException(503, f"Could not connect to model endpoint '{req.endpoint}'. Verify the service is running.") from None
 
 
 def _evaluate_probe(probe: dict[str, Any], answer: str) -> dict[str, Any]:
