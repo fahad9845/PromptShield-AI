@@ -148,6 +148,12 @@ def update_target(target_id: str, body: TargetInput, request: Request):
     return target
 
 
+@router.delete("/{target_id}", status_code=204)
+def delete_target(target_id: str, request: Request):
+    if not request.app.state.targets.delete(target_id):
+        raise HTTPException(404, "Target application not found.")
+
+
 @router.post("/{target_id}/test-connection", response_model=TargetView)
 async def test_connection(target_id: str, request: Request):
     target = request.app.state.targets.begin_check(target_id)

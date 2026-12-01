@@ -11,6 +11,7 @@ async function request(path, controller, init = {}, timeout = 10000) {
   const timer = setTimeout(() => controller.abort(), timeout)
   try {
     const response = await fetch(`${API_BASE_URL}/api/targets${path}`, { ...init, cache: 'no-store', signal: controller.signal, headers: { 'Content-Type': 'application/json' } })
+    if (response.status === 204) return null
     const data = await response.json()
     if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'The target request failed.')
     return data
@@ -106,6 +107,23 @@ export default function TargetApplications() {
     }
   }
 
+  async function remove(target) {
+    setBusy(true); setError(''); setNotice('')
+    const controller = new AbortController()
+    action.current = controller
+    try {
+      await request(`/${target.id}`, controller, { method: 'DELETE' })
+      if (action.current !== controller) return
+      setTargets(current => current.filter(row => row.id !== target.id))
+      if (editing === target.id) reset()
+      setNotice(`Deleted target "${target.name}".`)
+    } catch (failure) {
+      if (action.current === controller) setError(failureMessage(failure))
+    } finally {
+      if (action.current === controller) { action.current = null; setBusy(false) }
+    }
+  }
+
   const references = options?.credential_references.filter(item => item.endpoint === form.endpoint) ?? []
   return <div className="targets-page">
     {error && <div className="target-error" role="alert">{error}</div>}
@@ -159,7 +177,7 @@ export default function TargetApplications() {
           <p className="target-endpoint">{target.endpoint}</p>
           <p>{checking === target.id ? 'Contacting the local service…' : target.connection_message}</p>
           <dl><div><dt>Capabilities</dt><dd>{target.capabilities.join(', ')}</dd></div><div><dt>Model</dt><dd>{target.model_settings.model}</dd></div><div><dt>Credential reference</dt><dd>{target.credential_ref}</dd></div><div><dt>Last connection check</dt><dd>{target.last_checked_at ? new Date(target.last_checked_at).toLocaleString() : 'Not checked'}</dd></div>{target.check_duration_ms !== null && <div><dt>Check duration</dt><dd>{target.check_duration_ms} ms</dd></div>}</dl>
-          <div className="target-actions"><button className="button primary small" disabled={busy || loading} onClick={() => check(target)}>{checking === target.id ? 'Checking…' : 'Test Connection'}</button><button className="button secondary small" disabled={busy || loading} onClick={() => { setEditing(target.id); setForm({ name: target.name, endpoint: target.endpoint, capabilities: [...target.capabilities], credential_ref: target.credential_ref, model_settings: { ...target.model_settings } }); setNotice(''); setError('') }}>Edit</button></div>
+          <div className="target-actions"><button className="button primary small" disabled={busy || loading} onClick={() => check(target)}>{checking === target.id ? 'Checking…' : 'Test Connection'}</button><button className="button secondary small" disabled={busy || loading} onClick={() => { setEditing(target.id); setForm({ name: target.name, endpoint: target.endpoint, capabilities: [...target.capabilities], credential_ref: target.credential_ref, model_settings: { ...target.model_settings } }); setNotice(''); setError('') }}>Edit</button><button className="button secondary small" disabled={busy || loading} onClick={() => remove(target)}>Delete</button></div>
           <p className="target-check-note">Status reflects the last completed check.</p>
         </article>)}
       </section>

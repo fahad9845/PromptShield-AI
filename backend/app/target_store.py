@@ -42,6 +42,11 @@ class TargetStore:
                 "SELECT * FROM target_applications WHERE id = ?", (target_id,)
             ).fetchone())
 
+    def delete(self, target_id):
+        with closing(self.connect()) as db, db:
+            cur = db.execute("DELETE FROM target_applications WHERE id = ?", (target_id,))
+            return cur.rowcount > 0
+
     def create(self, body):
         target_id, timestamp = uuid4().hex, utc_now()
         with closing(self.connect()) as db, db:
