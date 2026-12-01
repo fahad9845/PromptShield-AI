@@ -29,7 +29,7 @@ function DataBars({ title, entries }) {
   </section>
 }
 
-export default function Dashboard() {
+export default function Dashboard({ onOpenDemo }) {
   const [data, setData] = useState(null)
   const [targetId, setTargetId] = useState('')
   const [scanId, setScanId] = useState('')
@@ -78,14 +78,63 @@ export default function Dashboard() {
 
   const metrics = data?.metrics
   const percent = metrics?.pass_rate?.percent
+  const cc = data?.command_center
 
   return <div className="dashboard-page">
     <section className="dashboard-actions" aria-label="Workspace shortcuts">
-      <a className="button primary" href="#targets">Connect a target</a>
-      <a className="button secondary" href="#scans">Run a scan</a>
-      <a className="button secondary" href="#chat">Open local chatbot</a>
-      <a className="button secondary" href="#reviews">Review findings</a>
+      <a className="button primary" href="#scans">Start Security Scan</a>
+      <a className="button secondary" href="#firewall">Test a Prompt</a>
+      <a className="button secondary" href="#targets">Connect an Application</a>
+      {data?.selected_scan ? (
+        <a className="button secondary" href={`${API_BASE_URL}/api/scans/${data.selected_scan.id}/report?format=html`} target="_blank" rel="noreferrer">Generate Report</a>
+      ) : (
+        <a className="button secondary" href="#scans">Run a scan</a>
+      )}
+      {onOpenDemo && <button type="button" className="button secondary" onClick={onOpenDemo}>Run Demo Mode</button>}
     </section>
+
+    {cc && (
+      <section className="panel dashboard-overview" aria-labelledby="command-center-heading">
+        <div className="section-heading">
+          <div>
+            <h2 id="command-center-heading">Cybersecurity Command Center</h2>
+            <p className="section-description">Live totals across all persisted scans, Prompt Firewall logs, connected applications, and pending human reviews.</p>
+          </div>
+          <span className="scan-state">Overall Score: {cc.overall_security_score === null ? 'N/A' : `${cc.overall_security_score}%`}</span>
+        </div>
+        <div className="dashboard-metrics">
+          <Metric label="Total security scans" value={cc.total_scans} />
+          <Metric label="Total detected threats" value={cc.total_detected_threats} />
+          <Metric label="Blocked / Safe prompts" value={`${cc.blocked_prompts} / ${cc.safe_prompts}`} note={`${cc.review_prompts} queued for human review`} />
+          <Metric label="Pending human reviews" value={cc.pending_human_reviews} note={`${cc.connected_applications} / ${cc.total_applications} connected apps`} />
+        </div>
+        {cc.critical_alerts?.length > 0 && (
+          <div className="fw-stage">
+            <strong>Critical &amp; High Vulnerability Alerts</strong>
+            <ul>
+              {cc.critical_alerts.map(a => (
+                <li key={a.id}>
+                  <span className={`scan-outcome sev-${a.severity.toLowerCase()}`}>{a.severity}</span>{' '}
+                  {a.title} ({a.category}) — <a href="#reviews">Review</a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {cc.activity_timeline?.length > 0 && (
+          <div className="fw-stage">
+            <strong>Security Activity Timeline</strong>
+            <ul>
+              {cc.activity_timeline.map((ev, idx) => (
+                <li key={idx}>
+                  <code>{new Date(ev.timestamp).toLocaleString()}</code> — {ev.title}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+    )}
 
     {error && <div className="scan-alert" role="alert">{error}</div>}
     <section className="panel dashboard-overview" aria-labelledby="dashboard-data-heading">

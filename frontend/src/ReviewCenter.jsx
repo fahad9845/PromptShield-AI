@@ -42,6 +42,39 @@ export default function ReviewCenter({ session, onSessionChange }) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [fwReviews, setFwReviews] = useState([])
+  const [fwFilter, setFwFilter] = useState('Pending')
+  const [fwComment, setFwComment] = useState({})
+  const [fwBusyId, setFwBusyId] = useState('')
+
+  async function loadFirewallReviews(stateFilter = fwFilter) {
+    try {
+      const qs = stateFilter && stateFilter !== 'All' ? `?state=${encodeURIComponent(stateFilter)}` : ''
+      const res = await fetch(`${API_BASE_URL}/api/firewall/reviews${qs}`, { cache: 'no-store' })
+      if (res.ok) setFwReviews(await res.json())
+    } catch { /* ignore when backend offline */ }
+  }
+
+  useEffect(() => { loadFirewallReviews(fwFilter) }, [fwFilter])
+
+  async function decideFirewallReview(reviewId, decision) {
+    setFwBusyId(reviewId)
+    setError('')
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/firewall/reviews/${encodeURIComponent(reviewId)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision, comment: fwComment[reviewId] || '', reviewer: session?.reviewer || 'human-reviewer' }),
+      })
+      if (!res.ok) throw new Error(`Failed to submit review (${res.status})`)
+      setNotice(`Firewall review #${reviewId} marked as ${decision}.`)
+      await loadFirewallReviews(fwFilter)
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setFwBusyId('')
+    }
+  }
 
   useEffect(() => {
     if (!session?.token) {
@@ -157,19 +190,73 @@ export default function ReviewCenter({ session, onSessionChange }) {
     }
   }
 
-  if (!session?.token) return <section className="panel review-login" aria-labelledby="review-login-heading">
-    <h2 id="review-login-heading">Reviewer sign in</h2>
-    <p className="section-description">Reviewer credentials are configured on the local server. The access token stays in application memory and is cleared when you sign out or refresh.</p>
-    <form onSubmit={signIn}>
-      <label>Reviewer name<input autoComplete="off" maxLength="64" required value={username} onChange={event => setUsername(event.target.value)} /></label>
-      <label>Local reviewer password<input type="password" autoComplete="off" required value={password} onChange={event => setPassword(event.target.value)} /></label>
-      <button className="button primary" disabled={loading || !password}>{loading ? 'Signing in…' : 'Sign in'}</button>
-    </form>
-    {error && <p className="scan-alert" role="alert">{error}</p>}
-    {notice && <p role="status">{notice}</p>}
-  </section>
+  const firewallQueueSection = (
+    <section className="panel" aria-labelledby="fw-review-queue-heading" style={{ marginBottom: '16px' }}>
+      <div className="section-heading">
+        <div>
+          <h2 id="fw-review-queue-heading">Prompt Firewall Human Review Queue</h2>
+          <p className="section-description">Prompts flagged as HUMAN REVIEW by the Prompt Firewall or Security Scans appear here for human approval or rejection.</p>
+        </div>
+        <div className="page-heading-actions">
+          <button type="button" className={`button small ${fwFilter === 'Pending' ? 'primary' : 'secondary'}`} onClick={() => setFwFilter('Pending')}>Pending</button>
+          <button type="button" className={`button small ${fwFilter === 'All' ? 'primary' : 'secondary'}`} onClick={() => setFwFilter('All')}>All History</button>
+          <button type="button" className="button small secondary" onClick={() => loadFirewallReviews(fwFilter)}>Refresh</button>
+        </div>
+      </div>
+      {!fwReviews.length ? (
+        <p className="review-empty">No {fwFilter === 'Pending' ? 'pending ' : ''}firewall review requests. Test a medium-risk prompt in Prompt Firewall to create one.</p>
+      ) : (
+        <div style={{ display: 'grid', gap: '12px' }}>
+          {fwReviews.map(item => (
+            <article key={item.id} style={{ border: '1px solid #1e3a5f', borderRadius: '10px', padding: '14px', background: '#07101b' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
+                <strong>#{item.id} · {item.attack_category || 'Suspicious Prompt'}</strong>
+                <span className={`sys-badge ${item.state === 'Approved' ? 'operational' : item.state === 'Rejected' ? 'offline' : 'warning'}`}>
+                  {item.state} · Risk {item.risk_score}/100
+                </span>
+              </div>
+              <p style={{ margin: '6px 0', fontSize: '13px', color: '#cbd5e1' }}><strong>Original prompt:</strong> <code>{item.prompt}</code></p>
+              {item.response_text && <p style={{ margin: '6px 0', fontSize: '13px', color: '#cbd5e1' }}><strong>AI response:</strong> {item.response_text}</p>}
+              <p style={{ margin: '6px 0', fontSize: '13px', color: '#94a3b8' }}><strong>Explanation:</strong> {item.explanation}</p>
+              <p style={{ margin: '6px 0', fontSize: '12px', color: '#64748b' }}>Created: {item.created_at}{item.reviewed_at ? ` · Reviewed: ${item.reviewed_at} by ${item.reviewer}` : ''}</p>
+              {item.comment && item.state !== 'Pending' && <p style={{ margin: '6px 0', fontSize: '13px', color: '#93c5fd' }}><strong>Reviewer comment:</strong> {item.comment}</p>}
+              {item.state === 'Pending' && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '10px', alignItems: 'center' }}>
+                  <input
+                    type="text"
+                    placeholder="Reviewer comments (optional)"
+                    value={fwComment[item.id] || ''}
+                    onChange={e => setFwComment(prev => ({ ...prev, [item.id]: e.target.value }))}
+                    style={{ flex: '1 1 220px' }}
+                  />
+                  <button type="button" className="button primary small" disabled={fwBusyId === item.id} onClick={() => decideFirewallReview(item.id, 'Approved')}>Approve</button>
+                  <button type="button" className="button secondary small" disabled={fwBusyId === item.id} onClick={() => decideFirewallReview(item.id, 'Rejected')}>Reject</button>
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  )
+
+  if (!session?.token) return <div className="review-center">
+    {firewallQueueSection}
+    <section className="panel review-login" aria-labelledby="review-login-heading">
+      <h2 id="review-login-heading">Reviewer sign in</h2>
+      <p className="section-description">Reviewer credentials are configured on the local server. The access token stays in application memory and is cleared when you sign out or refresh.</p>
+      <form onSubmit={signIn}>
+        <label>Reviewer name<input autoComplete="off" maxLength="64" required value={username} onChange={event => setUsername(event.target.value)} /></label>
+        <label>Local reviewer password<input type="password" autoComplete="off" required value={password} onChange={event => setPassword(event.target.value)} /></label>
+        <button className="button primary" disabled={loading || !password}>{loading ? 'Signing in…' : 'Sign in'}</button>
+      </form>
+      {error && <p className="scan-alert" role="alert">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
+    </section>
+  </div>
 
   return <div className="review-center">
+    {firewallQueueSection}
     <section className="panel review-toolbar">
       <div><h2>Human Review Center</h2><p className="section-description">Signed in as {session.reviewer}. Automatic scan evidence is preserved; review decisions are stored separately with an append-only audit history.</p></div>
       <button className="button secondary small" onClick={signOut} disabled={loading}>Sign out</button>

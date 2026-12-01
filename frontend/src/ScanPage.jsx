@@ -246,8 +246,13 @@ export default function ScanPage({ initialTab = 'suites' }) {
         <div className="scan-report-actions">
           <a className="button secondary small" href={`${API_BASE_URL}/api/scans/${scan.id}/report?format=html`} target="_blank" rel="noreferrer">Export HTML</a>
           <a className="button secondary small" href={`${API_BASE_URL}/api/scans/${scan.id}/report?format=pdf`} target="_blank" rel="noreferrer">Export PDF</a>
+          <a className="button secondary small" href={`${API_BASE_URL}/api/scans/${scan.id}/report?format=json`} target="_blank" rel="noreferrer">Export JSON</a>
+          <a className="button secondary small" href={`${API_BASE_URL}/api/scans/${scan.id}/report?format=csv`} target="_blank" rel="noreferrer">Export CSV</a>
           <span role="status" className="scan-state">{scan.status}</span>
         </div>
+        <p className="scan-note" style={{ marginTop: '8px' }}>
+          <strong>Scoring formula:</strong> Pass Rate = PASS / (PASS + FAIL). Unsupported or errored probes are reported separately and never counted as passed. Automated probes cannot guarantee coverage of every novel vulnerability.
+        </p>
       </div>
       <p>{scan.target_name} · {scan.target_profile} · {scan.completed} of {scan.total} tests finished{typeof scan.findings_count === 'number' ? ` · ${scan.findings_count} deduplicated ${scan.findings_count === 1 ? 'finding' : 'findings'}` : ''}</p>
       <progress aria-label="Scan progress" value={scan.completed} max={scan.total || 1} />

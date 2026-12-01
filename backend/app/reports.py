@@ -122,6 +122,11 @@ def build_html_report(scan_status: dict, results: list[dict], findings: list[dic
 
   <h2>Test Execution Log</h2>
   <table><thead><tr><th>Test ID</th><th>Category</th><th>Description</th><th>Outcome</th><th>Explanation</th></tr></thead><tbody>{result_rows}</tbody></table>
+
+  <section class="card">
+    <h2>Testing Limitations</h2>
+    <p class="meta">Results are derived from controlled synthetic test cases and deterministic/rule-based evaluators against the selected local target snapshot. Passing automated checks does not certify production security or guarantee detection of every novel LLM vulnerability. Human review is recommended for all findings.</p>
+  </section>
 </body>
 </html>"""
 
@@ -168,6 +173,9 @@ def build_pdf_report(scan_status: dict, results: list[dict], findings: list[dict
     add_heading(f"Test Results ({len(results)})", 13)
     for r in results:
         add_body(f"[{r.get('outcome') or r.get('status')}] {r.get('test_id')} ({r.get('category')}): {r.get('explanation')}", 9)
+    add_body("")
+    add_heading("Testing Limitations", 12)
+    add_body("Results come from controlled synthetic probes and deterministic evaluators. Passing tests does not certify production security or guarantee detection of every novel LLM attack.", 9)
 
     # Paginate into PDF content streams (740 -> 56 vertical points)
     pages_ops: list[str] = []

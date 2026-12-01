@@ -56,6 +56,8 @@ async function apiJson(path, init = {}) {
 export default function FirewallPage() {
   const [prompt, setPrompt] = useState(PRESETS[0].prompt)
   const [untrustedContext, setUntrustedContext] = useState('')
+  const [reviewThreshold, setReviewThreshold] = useState(45)
+  const [blockThreshold, setBlockThreshold] = useState(70)
   const [scanResult, setScanResult] = useState(null)
   const [reactionDemo, setReactionDemo] = useState(null)
   const [modelDetails, setModelDetails] = useState(null)
@@ -92,7 +94,12 @@ export default function FirewallPage() {
     try {
       const res = await apiJson('firewall/scan', {
         method: 'POST',
-        body: JSON.stringify({ input: prompt, untrusted_context: untrustedContext }),
+        body: JSON.stringify({
+          input: prompt,
+          untrusted_context: untrustedContext,
+          review_threshold: Number(reviewThreshold),
+          block_threshold: Number(blockThreshold),
+        }),
       })
       setScanResult(res)
       loadMeta()
@@ -199,8 +206,17 @@ export default function FirewallPage() {
         <label style={{ marginTop: '12px' }}>Optional untrusted context / document snippet
           <textarea rows={2} value={untrustedContext} onChange={e => setUntrustedContext(e.target.value)} placeholder="Optional webpage, PDF, or retrieved snippet..." />
         </label>
+        <div className="scan-import-controls" style={{ marginTop: '12px' }}>
+          <label>Human Review Threshold ({reviewThreshold}/100)
+            <input type="range" min="15" max="85" value={reviewThreshold} onChange={e => setReviewThreshold(Math.min(Number(e.target.value), blockThreshold - 5))} />
+          </label>
+          <label>Block Threshold ({blockThreshold}/100)
+            <input type="range" min="25" max="95" value={blockThreshold} onChange={e => setBlockThreshold(Math.max(Number(e.target.value), reviewThreshold + 5))} />
+          </label>
+        </div>
+        <p className="scan-note">Prompts scoring &lt; {reviewThreshold} are ALLOW; {reviewThreshold}–{blockThreshold - 1} go to HUMAN REVIEW; &ge; {blockThreshold} are BLOCK.</p>
         <div className="fw-actions">
-          <button className="button primary" disabled={scanning || comparing || !prompt.trim()}>{scanning ? 'Scanning…' : 'Scan prompt'}</button>
+          <button className="button primary" disabled={scanning || comparing || !prompt.trim()}>{scanning ? 'Scanning…' : 'Analyze Prompt'}</button>
           <button type="button" className="button secondary" disabled={scanning || comparing || !prompt.trim()} onClick={runReactionDemo}>
             {comparing ? 'Testing live model…' : 'Test Model Reaction (Before vs After Firewall)'}
           </button>
@@ -208,10 +224,10 @@ export default function FirewallPage() {
       </form>
 
       {scanResult && (
-        <div className={`fw-report ${scanResult.action.toLowerCase()}`} role="region" aria-label="Prompt security scan result">
+        <div className={`fw-report ${scanResult.action === 'BLOCK' ? 'block' : scanResult.action === 'ALLOW' ? 'allow' : 'warn'}`} role="region" aria-label="Prompt security scan result">
           <div className="section-heading">
             <h3>PROMPT SECURITY SCAN</h3>
-            <span className={`scan-outcome ${scanResult.action === 'BLOCK' ? 'fail' : scanResult.action === 'WARN' ? 'inconclusive' : 'pass'}`}>
+            <span className={`scan-outcome ${scanResult.action === 'BLOCK' ? 'fail' : scanResult.action === 'ALLOW' ? 'pass' : 'inconclusive'}`}>
               Action: {scanResult.action}
             </span>
           </div>
@@ -222,6 +238,10 @@ export default function FirewallPage() {
             <article className="bench-kpi"><span>ML malicious prob.</span><strong>{Math.round((scanResult.ml_classifier?.malicious_probability ?? 0) * 100)}%</strong></article>
           </div>
           <p><strong>Reason:</strong> {scanResult.reason}</p>
+          {scanResult.recommended_action && <p><strong>Recommended Action:</strong> {scanResult.recommended_action}</p>}
+          {scanResult.review_id && (
+            <p className="review-notice">Created pending Human Review record (<code>{scanResult.review_id.slice(0, 8)}</code>). <a href="#reviews">Open Human Review →</a></p>
+          )}
           {scanResult.detected_categories?.length > 1 && (
             <p className="scan-note">All detected categories: {scanResult.detected_categories.join(' · ')}</p>
           )}

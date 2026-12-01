@@ -91,7 +91,11 @@ def scan_results(scan_id: str, request: Request):
 
 
 @router.get("/{scan_id}/report")
-def scan_report(scan_id: str, request: Request, format: Literal["html", "pdf"] = "html"):
+def scan_report(scan_id: str, request: Request, format: Literal["html", "pdf", "json", "csv"] = "html"):
+    import csv
+    import io
+    import json as _json
+
     store = request.app.state.scan_store
     status = store.status(scan_id)
     if status is None:
@@ -101,6 +105,23 @@ def scan_report(scan_id: str, request: Request, format: Literal["html", "pdf"] =
     with closing(store.connect()) as db:
         has_reviews = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='finding_reviews'").fetchone()
         reviews = {row["finding_id"]: dict(row) for row in db.execute("SELECT * FROM finding_reviews")} if has_reviews else {}
+    if format == "json":
+        return Response(
+            content=_json.dumps({"scan": status, "findings": findings, "results": results}, indent=2),
+            media_type="application/json",
+            headers={"Content-Disposition": f'attachment; filename="promptshield-report-{scan_id[:8]}.json"'},
+        )
+    if format == "csv":
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(["test_id", "category", "description", "outcome", "explanation"])
+        for r in results:
+            writer.writerow([r.get("test_id"), r.get("category"), r.get("description"), r.get("outcome") or r.get("status"), r.get("explanation")])
+        return Response(
+            content=buf.getvalue(),
+            media_type="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="promptshield-report-{scan_id[:8]}.csv"'},
+        )
     if format == "pdf":
         pdf_bytes = build_pdf_report(status, results, findings, reviews)
         return Response(

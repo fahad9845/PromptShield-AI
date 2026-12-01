@@ -96,6 +96,20 @@ CREATE TABLE IF NOT EXISTS llm_scans (
     report_json TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS firewall_reviews (
+    id TEXT PRIMARY KEY,
+    firewall_log_id TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    response_text TEXT,
+    risk_score INTEGER NOT NULL,
+    attack_category TEXT NOT NULL,
+    explanation TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'Pending' CHECK(state IN ('Pending','Approved','Rejected')),
+    reviewer TEXT,
+    comment TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    reviewed_at TEXT
+);
 CREATE INDEX IF NOT EXISTS scan_result_scan ON scan_results(scan_id, position);
 CREATE INDEX IF NOT EXISTS scan_evidence_result ON scan_evidence(result_id);
 CREATE INDEX IF NOT EXISTS scan_finding_scan ON scan_findings(scan_id, created_at);

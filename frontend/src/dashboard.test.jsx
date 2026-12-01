@@ -31,7 +31,7 @@ it('renders persisted metrics, denominator, findings links, and navigation actio
   expect(screen.getByText(/1 \/ 2/)).toBeTruthy()
   expect(screen.getByText('Synthetic policy check')).toBeTruthy()
   expect(screen.getByText('Policy override finding')).toBeTruthy()
-  expect(screen.getByRole('link', { name: 'Run a scan' }).getAttribute('href')).toBe('#scans')
+  expect(screen.getByRole('link', { name: 'Start Security Scan' }).getAttribute('href')).toBe('#scans')
   expect(screen.getByRole('link', { name: 'Details' }).getAttribute('href')).toBe('#scans')
   expect(screen.getByRole('link', { name: 'Review' }).getAttribute('href')).toBe('#reviews')
   expect(fetch.mock.calls.some(([url]) => String(url).includes('/api/dashboard'))).toBe(true)

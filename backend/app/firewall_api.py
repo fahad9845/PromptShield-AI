@@ -29,6 +29,15 @@ class FirewallScanRequest(BaseModel):
     untrusted_context: str = Field(default="", max_length=12000)
     documents: list[DocumentItem] = Field(default_factory=list, max_length=20)
     output_text: str | None = Field(default=None, max_length=12000)
+    review_threshold: int = Field(default=45, ge=10, le=90)
+    block_threshold: int = Field(default=70, ge=20, le=100)
+
+
+class FirewallReviewDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: Literal["Approved", "Rejected"]
+    comment: str = Field(default="", max_length=2000)
+    reviewer: str = Field(default="security-reviewer", min_length=1, max_length=64)
 
 
 class CompareReactionRequest(BaseModel):
@@ -232,9 +241,67 @@ def firewall_history(request: Request, limit: int = Query(default=25, ge=1, le=1
     ]
 
 
+def _create_firewall_review(store, log_id: str, scan_result: dict, response_text: str | None = None) -> str:
+    review_id = uuid4().hex
+    now = utc_now()
+    with closing(store.connect()) as db, db:
+        db.execute(
+            """INSERT INTO firewall_reviews
+            (id, firewall_log_id, prompt, response_text, risk_score, attack_category, explanation, state, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'Pending', ?)""",
+            (
+                review_id,
+                log_id,
+                scan_result["input"][:4000],
+                response_text,
+                int(scan_result["risk_score"]),
+                scan_result["attack_category"],
+                scan_result["reason"],
+                now,
+            ),
+        )
+    return review_id
+
+
+@router.get("/reviews")
+def list_firewall_reviews(request: Request, state: Literal["Pending", "Approved", "Rejected"] | None = None):
+    store = request.app.state.scan_store
+    with closing(store.connect()) as db:
+        rows = db.execute(
+            """SELECT id, firewall_log_id, prompt, response_text, risk_score, attack_category,
+            explanation, state, reviewer, comment, created_at, reviewed_at
+            FROM firewall_reviews
+            WHERE (? IS NULL OR state=?)
+            ORDER BY CASE WHEN state='Pending' THEN 0 ELSE 1 END, created_at DESC LIMIT 100""",
+            (state, state),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+@router.put("/reviews/{review_id}")
+def decide_firewall_review(review_id: str, body: FirewallReviewDecision, request: Request):
+    store = request.app.state.scan_store
+    now = utc_now()
+    with closing(store.connect()) as db, db:
+        row = db.execute("SELECT id FROM firewall_reviews WHERE id=?", (review_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "Firewall review record not found.")
+        db.execute(
+            "UPDATE firewall_reviews SET state=?, reviewer=?, comment=?, reviewed_at=? WHERE id=?",
+            (body.decision, body.reviewer.strip(), body.comment.strip(), now, review_id),
+        )
+        updated = db.execute("SELECT * FROM firewall_reviews WHERE id=?", (review_id,)).fetchone()
+    return dict(updated)
+
+
 @router.post("/scan")
 def firewall_scan(body: FirewallScanRequest, request: Request):
-    prompt_res = scan_prompt(body.input, body.untrusted_context)
+    prompt_res = scan_prompt(
+        body.input,
+        body.untrusted_context,
+        review_threshold=body.review_threshold,
+        block_threshold=body.block_threshold,
+    )
     doc_res = scan_documents([d.model_dump() for d in body.documents]) if body.documents else None
     out_res = scan_output(body.output_text) if body.output_text is not None else None
 
@@ -244,7 +311,7 @@ def firewall_scan(body: FirewallScanRequest, request: Request):
         prompt_res["attack_category"] = worst_doc["attack_category"]
         prompt_res["detected_categories"] = [worst_doc["attack_category"]]
         prompt_res["risk_score"] = max(prompt_res["risk_score"], worst_doc["risk_score"])
-        prompt_res["action"] = "BLOCK" if prompt_res["risk_score"] >= 70 else "WARN"
+        prompt_res["action"] = "BLOCK" if prompt_res["risk_score"] >= body.block_threshold else "HUMAN REVIEW"
         prompt_res["reason"] = f"Malicious content detected in retrieved document '{worst_doc['doc_id']}': {worst_doc['reason']}"
 
     log_id = _log_firewall(
@@ -253,8 +320,12 @@ def firewall_scan(body: FirewallScanRequest, request: Request):
         prompt_res,
         {"document_scan": doc_res, "output_scan": out_res},
     )
+    review_id = None
+    if prompt_res["action"] == "HUMAN REVIEW":
+        review_id = _create_firewall_review(request.app.state.scan_store, log_id, prompt_res, body.output_text)
     return {
         "log_id": log_id,
+        "review_id": review_id,
         **prompt_res,
         "document_scan": doc_res,
         "output_scan": out_res,

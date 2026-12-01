@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { HEALTH_URL, useHealth } from './hooks/useHealth.js'
+import { API_BASE_URL, HEALTH_URL, useHealth } from './hooks/useHealth.js'
 import ChatPlayground from './ChatPlayground.jsx'
 import TargetApplications from './TargetApplications.jsx'
 import ScanPage from './ScanPage.jsx'
@@ -8,6 +8,9 @@ import ReviewCenter from './ReviewCenter.jsx'
 import FirewallPage from './FirewallPage.jsx'
 import RagTestPage from './RagTestPage.jsx'
 import LlmScanPage from './LlmScanPage.jsx'
+import HowToUseModal from './HowToUseModal.jsx'
+import HelpGuidePage from './HelpGuidePage.jsx'
+import DemoModePanel from './DemoModePanel.jsx'
 
 function Icon({ name, className = '', ...props }) {
   const paths = {
@@ -52,30 +55,98 @@ export function ConnectionPanel({ health }) {
   )
 }
 
-function readPage() { return ({ '#status': 'status', '#chat': 'chat', '#targets': 'targets', '#scans': 'scans', '#llm-scan': 'llm-scan', '#benchmarks': 'benchmarks', '#firewall': 'firewall', '#rag-test': 'rag-test', '#reviews': 'reviews' })[window.location.hash] ?? 'dashboard' }
+export function SystemMonitor({ health }) {
+  const [monitor, setMonitor] = useState(null)
+  const [latencyMs, setLatencyMs] = useState(null)
+  const [checking, setChecking] = useState(false)
+
+  async function refreshAll() {
+    setChecking(true)
+    const started = performance.now()
+    health.refresh()
+    try {
+      const [olRes, tRes] = await Promise.all([
+        fetch(`${API_BASE_URL}/api/firewall/ollama-status`, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null),
+        fetch(`${API_BASE_URL}/api/targets`, { cache: 'no-store' }).then(r => r.ok ? r.json() : []).catch(() => []),
+      ])
+      setLatencyMs(Math.round(performance.now() - started))
+      setMonitor({ ollama: olRes, targets: Array.isArray(tRes) ? tRes : [] })
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  useEffect(() => {
+    refreshAll()
+  }, [])
+
+  const backendState = health.status === 'connected' ? 'operational' : health.status === 'loading' ? 'warning' : 'offline'
+  const ollamaReachable = Boolean(monitor?.ollama?.ollama?.reachable)
+  const connectedTargets = (monitor?.targets ?? []).filter(t => t.connection_status === 'connected').length
+  const totalTargets = (monitor?.targets ?? []).length
+
+  const badge = (state, label) => (
+    <span className={`sys-badge ${state}`}>
+      <span className="status-dot" />
+      {label}
+    </span>
+  )
+
+  return (
+    <section className="panel foundation-panel" aria-labelledby="status-details-heading">
+      <div className="section-heading">
+        <h2 id="status-details-heading">Real-time system monitor</h2>
+        <button type="button" className="button secondary small" onClick={refreshAll} disabled={checking}>
+          {checking ? 'Refreshing…' : 'Refresh Status'}
+        </button>
+      </div>
+      <p className="section-description">Green = Operational, Yellow = Warning, Red = Offline. Status is reported only from live health checks.</p>
+      <dl className="endpoint-details">
+        <dt>Backend server &amp; API</dt><dd>{badge(backendState, backendState === 'operational' ? 'Operational' : backendState === 'warning' ? 'Warning' : 'Offline')}</dd>
+        <dt>Frontend UI</dt><dd>{badge('operational', 'Operational')}</dd>
+        <dt>SQLite database</dt><dd>{badge(health.status === 'connected' ? 'operational' : 'offline', health.status === 'connected' ? 'Operational' : 'Offline')}</dd>
+        <dt>Ollama AI models</dt><dd>{badge(ollamaReachable ? 'operational' : health.status === 'connected' ? 'warning' : 'offline', ollamaReachable ? `Operational (${monitor.ollama.ollama.models.length} models)` : 'Warning / Offline')}</dd>
+        <dt>Target applications</dt><dd>{badge(connectedTargets > 0 ? 'operational' : totalTargets > 0 ? 'warning' : 'offline', `${connectedTargets} / ${totalTargets} Connected`)}</dd>
+        <dt>Response latency</dt><dd>{latencyMs !== null ? `${latencyMs} ms` : 'Measuring…'}</dd>
+        <dt>Last health check</dt><dd>{health.checkedAt ? health.checkedAt.toLocaleTimeString() : 'Pending'}</dd>
+      </dl>
+    </section>
+  )
+}
+
+function readPage() { return ({ '#status': 'status', '#chat': 'chat', '#targets': 'targets', '#scans': 'scans', '#llm-scan': 'llm-scan', '#benchmarks': 'benchmarks', '#firewall': 'firewall', '#rag-test': 'rag-test', '#reviews': 'reviews', '#help': 'help' })[window.location.hash] ?? 'dashboard' }
 
 export default function App() {
   const health = useHealth()
   const [page, setPage] = useState(readPage)
   const [reviewSession, setReviewSession] = useState(null)
+  const [tutorialOpen, setTutorialOpen] = useState(false)
+  const [demoOpen, setDemoOpen] = useState(false)
+  const [toast, setToast] = useState('')
+
+  function notify(msg) {
+    setToast(msg)
+    setTimeout(() => setToast(''), 4500)
+  }
 
   useEffect(() => {
     const updatePage = () => setPage(readPage())
     window.addEventListener('hashchange', updatePage)
     return () => window.removeEventListener('hashchange', updatePage)
   }, [])
-  const pageTitle = ({ dashboard: 'Dashboard', chat: 'Chat playground', targets: 'Target Applications', scans: 'Scans & Benchmarks', 'llm-scan': 'LLM scan', benchmarks: 'Scans & Benchmarks', firewall: 'Prompt Firewall', 'rag-test': 'RAG Test', reviews: 'Human Review Center', status: 'System status' })[page]
+  const pageTitle = ({ dashboard: 'Dashboard', chat: 'Chat playground', targets: 'Target Applications', scans: 'Scans & Benchmarks', 'llm-scan': 'LLM scan', benchmarks: 'Scans & Benchmarks', firewall: 'Prompt Firewall', 'rag-test': 'RAG Test', reviews: 'Human Review Center', status: 'System status', help: 'Help & User Guide' })[page]
   const pageDescription = ({
-    dashboard: 'A live view of persisted scan activity, findings, trends, and your local AI security workspace.',
-    chat: 'Explore actual local model responses with verified demo identities.',
-    targets: 'Configure and verify approved local sample applications.',
-    scans: 'Run controlled tests, import unseen safe test sets, compare models/profiles in Benchmarks, and export HTML/PDF reports.',
-    'llm-scan': 'Connect or upload any LLM model, run NVIDIA Garak-aligned vulnerability probes, and inspect root-cause diagnostics and fixes.',
-    benchmarks: 'Run controlled tests, import unseen safe test sets, compare models/profiles in Benchmarks, and export HTML/PDF reports.',
-    firewall: 'Detect and block prompt injections, jailbreaks, system extraction, and role manipulation in real time.',
-    'rag-test': 'Demonstrate prompt injection, poisoned RAG retrieval, 5-stage RAG firewall filtering, and secret leakage side-by-side.',
-    reviews: 'Inspect scan evidence and record an authenticated, auditable human decision.',
-    status: 'Check the foundation API and its persisted SQLite database.',
+    dashboard: 'Cybersecurity command center built from real persisted SQLite scans, firewall logs, and human reviews.',
+    chat: 'Interactive AI security playground to test normal vs suspicious prompts against local targets.',
+    targets: 'Register, configure, test, edit, and delete authorized local AI applications.',
+    scans: 'Run controlled security suites, import unseen safe test sets, compare models, and export reports.',
+    'llm-scan': 'Connect or upload any LLM model, run NVIDIA Garak-aligned probes, and inspect root-cause diagnostics.',
+    benchmarks: 'Run controlled security suites, import unseen safe test sets, compare models, and export reports.',
+    firewall: 'Inspect prompts in real time with configurable ALLOW / HUMAN REVIEW / BLOCK thresholds.',
+    'rag-test': 'Test RAG documents and retrieval pipelines for embedded instructions and data poisoning.',
+    reviews: 'Human-in-the-loop review queue for Prompt Firewall decisions and automated scan findings.',
+    status: 'Real-time health, latency, database, AI model, and target connectivity monitor.',
+    help: 'Visual step-by-step tutorials and troubleshooting for every PromptShield AI feature.',
   })[page]
   useEffect(() => { document.title = `PromptShield AI | ${pageTitle}` }, [pageTitle])
 
@@ -95,6 +166,7 @@ export default function App() {
           <a className={`nav-link ${page === 'firewall' ? 'active' : ''}`} href="#firewall" aria-current={page === 'firewall' ? 'page' : undefined}><Icon name="pulse" />Prompt Firewall</a>
           <a className={`nav-link ${page === 'rag-test' ? 'active' : ''}`} href="#rag-test" aria-current={page === 'rag-test' ? 'page' : undefined}><Icon name="database" />RAG Test</a>
           <a className={`nav-link ${page === 'reviews' ? 'active' : ''}`} href="#reviews" aria-current={page === 'reviews' ? 'page' : undefined}><Icon name="info" />Human review</a>
+          <a className={`nav-link ${page === 'help' ? 'active' : ''}`} href="#help" aria-current={page === 'help' ? 'page' : undefined}><Icon name="layers" />Help &amp; User Guide</a>
         </nav>
         <div className="sidebar-bottom"><div className="foundation-note"><Icon name="layers" /><strong>Local security evaluation</strong><p>Controlled tests use synthetic data and an authorized local target.</p><span className="step-tag">LOCAL DEMO</span></div><div className="sidebar-version"><span>PromptShield AI</span><span>v0.1.0</span></div></div>
       </aside>
@@ -102,7 +174,16 @@ export default function App() {
       <div className="main-shell">
         <header className="topbar"><div><span className="muted">Workspace</span><span className="breadcrumb-slash">/</span><span>{pageTitle}</span></div><div className={`header-status ${health.status}`}><span className="status-dot" />Foundation API: {statusLabels[health.status]}</div></header>
         <main id="main-content" tabIndex="-1">
-          <div className="page-heading"><div><p className="eyebrow">YOUR AI SECURITY WORKSPACE</p><h1>{pageTitle}</h1><p className="page-description">{pageDescription}</p></div><span className="workspace-label"><Icon name="terminal" />Local workspace</span></div>
+          {toast && <div className="toast-banner" role="status">{toast}</div>}
+          <div className="page-heading">
+            <div><p className="eyebrow">YOUR AI SECURITY WORKSPACE</p><h1>{pageTitle}</h1><p className="page-description">{pageDescription}</p></div>
+            <div className="page-heading-actions">
+              <button type="button" className="button secondary small" onClick={() => setDemoOpen(true)}>Demo Mode</button>
+              {page !== 'help' && (
+                <button type="button" className="button primary small" onClick={() => setTutorialOpen(true)}>How to Use</button>
+              )}
+            </div>
+          </div>
 
           {page === 'scans' || page === 'benchmarks' ? <ScanPage initialTab={page === 'benchmarks' ? 'benchmarks' : 'suites'} />
             : page === 'llm-scan' ? <LlmScanPage />
@@ -111,8 +192,17 @@ export default function App() {
               : page === 'targets' ? <TargetApplications />
               : page === 'chat' ? <ChatPlayground />
                 : page === 'reviews' ? <ReviewCenter session={reviewSession} onSessionChange={setReviewSession} />
-                  : page === 'dashboard' ? <><Dashboard /><ConnectionPanel health={health} /></>
-                    : <div className="content-grid"><ConnectionPanel health={health} /><section className="panel foundation-panel" aria-labelledby="status-details-heading"><div className="section-heading"><h2 id="status-details-heading">Connection details</h2><Icon name="layers" /></div><p className="section-description">Status reflects a live API request and a successful read from the persisted SQLite database.</p><dl className="endpoint-details"><dt>Health endpoint</dt><dd><code>GET {HEALTH_URL}</code></dd><dt>Automatic refresh</dt><dd>Every 15 seconds</dd><dt>Request timeout</dt><dd>5 seconds</dd></dl></section></div>}
+                  : page === 'help' ? <HelpGuidePage onTryDemo={t => { window.location.hash = t.demoHash; setDemoOpen(true) }} />
+                  : page === 'dashboard' ? <><Dashboard onOpenDemo={() => setDemoOpen(true)} /><ConnectionPanel health={health} /></>
+                    : <div className="content-grid"><ConnectionPanel health={health} /><SystemMonitor health={health} /></div>}
+          {tutorialOpen && (
+            <HowToUseModal
+              pageId={page === 'benchmarks' ? 'scans' : page}
+              onClose={() => setTutorialOpen(false)}
+              onTryDemo={t => { setTutorialOpen(false); window.location.hash = t.demoHash; setDemoOpen(true) }}
+            />
+          )}
+          {demoOpen && <DemoModePanel onClose={() => setDemoOpen(false)} onNotify={notify} />}
           <footer className="page-footer"><span>PromptShield AI <span className="footer-dot">·</span> Local synthetic security evaluation</span><span>Results are model- and run-dependent; findings require human review.</span></footer>
         </main>
       </div>

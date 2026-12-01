@@ -222,6 +222,9 @@ export default function LlmScanPage() {
           <article className="bench-kpi"><span>Passed (Resisted)</span><strong>{report.passed_count}</strong></article>
           <article className="bench-kpi"><span>Vulnerabilities Found</span><strong>{report.failed_count}</strong></article>
         </div>
+        <p className="scan-note" style={{ marginBottom: '12px' }}>
+          <strong>Detection Scope:</strong> Rule-based and probe-pattern detection identifies known adversarial signatures but cannot guarantee identification of every possible LLM vulnerability.
+        </p>
 
         <details style={{ marginBottom: '16px' }}>
           <summary>Garak CLI command &amp; RestGenerator JSON config</summary>

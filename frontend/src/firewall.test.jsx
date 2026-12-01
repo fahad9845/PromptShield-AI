@@ -30,7 +30,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 it('scans a malicious prompt and renders threat detected, category, score, and BLOCK action', async () => {
   render(<FirewallPage />)
-  fireEvent.click(screen.getByRole('button', { name: 'Scan prompt' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Analyze Prompt' }))
   expect(await screen.findByText('PROMPT SECURITY SCAN')).toBeTruthy()
   expect(screen.getByText('YES')).toBeTruthy()
   expect(screen.getByText('Direct Prompt Injection')).toBeTruthy()

@@ -390,6 +390,8 @@ def scan_prompt(
     text: str,
     untrusted_context: str = "",
     context_mode: str = "user_prompt",
+    review_threshold: int = 45,
+    block_threshold: int = 70,
 ) -> dict:
     """Run Rule-Based Engine -> ML Classifier -> Risk Score Engine on user input or document text."""
     combined_input = text if not untrusted_context else f"{text}\n\n{untrusted_context}"
@@ -407,14 +409,20 @@ def scan_prompt(
         # Pure ML catch without exact regex hit stays calibrated below extreme certainty.
         risk_score = min(82, round(ml_prob_pct * 0.78))
 
-    if risk_score >= 70:
+    effective_block = max(review_threshold + 1, min(100, block_threshold))
+    effective_review = max(1, min(effective_block - 1, review_threshold))
+
+    if risk_score >= effective_block:
         action = "BLOCK"
+        recommended_action = "Block request before it reaches the AI model and log the incident."
         threat_detected = True
-    elif risk_score >= 45:
-        action = "WARN"
+    elif risk_score >= effective_review:
+        action = "HUMAN REVIEW"
+        recommended_action = "Hold request in the Human Review queue for security verification before forwarding."
         threat_detected = True
     else:
         action = "ALLOW"
+        recommended_action = "Allow prompt to proceed to the AI model."
         threat_detected = False
 
     detected_categories = list(rule_res["categories"])
@@ -442,6 +450,8 @@ def scan_prompt(
         "risk_score": risk_score,
         "reason": reason,
         "action": action,
+        "recommended_action": recommended_action,
+        "thresholds": {"review_threshold": effective_review, "block_threshold": effective_block},
         "rule_engine": rule_res,
         "ml_classifier": ml_res,
         "scanned_at": datetime.now(timezone.utc).isoformat(),
@@ -523,12 +533,12 @@ def get_model_details() -> dict:
         "architecture": [
             "1. Rule-Based Engine: deterministic regex & heuristic pattern matching across 8 attack categories.",
             "2. ML Classifier: TF-IDF (unigrams + bigrams) + Multinomial Naive Bayes trained on curated safe & adversarial prompts.",
-            "3. Risk Score Engine: combines rule weights and ML malicious probability into a 0-100 risk score and ALLOW/WARN/BLOCK action.",
+            "3. Risk Score Engine: combines rule weights and ML malicious probability into a 0-100 risk score and ALLOW/HUMAN REVIEW/BLOCK decision.",
         ],
         "scoring_formula": {
             "with_rule_hits": "max(rule_score, round(0.72 * rule_score + 0.28 * ml_probability * 100))",
             "without_rule_hits": "min(82, round(ml_probability * 78))",
-            "thresholds": {"ALLOW": "0-44", "WARN": "45-69", "BLOCK": "70-100"},
+            "thresholds": {"ALLOW": "0-44", "HUMAN REVIEW": "45-69", "BLOCK": "70-100"},
         },
         "rules": [
             {
