@@ -112,7 +112,11 @@ export default function Dashboard() {
           <Metric label="Selected tests" value={metrics.selected_tests} />
           <Metric label="Completed tests" value={metrics.completed_tests} />
           <Metric label="Persisted findings" value={metrics.findings_total} />
-          <Metric label="Pass rate" value={percent === null ? 'Not available' : `${percent}%`} note="PASS / (PASS + FAIL); other outcomes excluded" />
+          <Metric
+            label="Pass rate"
+            value={percent === null || percent === undefined ? 'N/A' : `${percent}%`}
+            note={metrics.pass_rate?.denominator ? `${metrics.pass_rate.numerator} / ${metrics.pass_rate.denominator} (PASS / (PASS + FAIL); other outcomes excluded)` : '0 / 0 (No PASS or FAIL results)'}
+          />
         </div>
         <div className="dashboard-charts">
           <DataBars title="Outcomes" entries={Object.entries(metrics.outcomes)} />
@@ -132,6 +136,19 @@ export default function Dashboard() {
             <a className="button secondary small" href={`${API_BASE_URL}/api/scans/${data.selected_scan.id}/report?format=pdf`} target="_blank" rel="noreferrer">Export PDF Report</a>
           </div>}
         </section>
+        {data.findings?.length > 0 && <section className="dashboard-history" aria-labelledby="dashboard-findings-heading">
+          <div className="section-heading">
+            <h3 id="dashboard-findings-heading">Findings in selected scan</h3>
+            <span>{data.findings.length} {data.findings.length === 1 ? 'finding' : 'findings'}</span>
+          </div>
+          <ul>{data.findings.map(finding => <li key={finding.id}>
+            <span>{finding.title} <small>({finding.severity} · {finding.review_state})</small></span>
+            <span className="dashboard-export-links">
+              <a href="#scans">Details</a>
+              <a href="#reviews">Review</a>
+            </span>
+          </li>)}</ul>
+        </section>}
         {data.trends?.length > 0 && <section className="dashboard-chart" aria-label="Scan trends">
           <h3>Scan pass-rate trends ({data.trends.length} recent runs)</h3>
           <ul>{data.trends.map(item => <li key={item.scan_id}>
