@@ -1,142 +1,241 @@
-# PromptShield AI — AI Security Testing Platform
+# PromptShield AI
 
-PromptShield AI is a full-stack, local-first AI Security Testing & Guardrail Platform built for evaluating LLM applications, RAG pipelines, and prompt-injection defenses without fabricating scan results or requiring paid cloud APIs.
+> **Detect. Protect. Verify.**  
+> **An Intelligent Prompt Injection, Data Poisoning and LLM Vulnerability Detection System**
 
-## Architecture Overview
-
-```text
-+-------------------------------------------------------------------+
-|  Frontend (React 18 + Vite 6 @ http://127.0.0.1:5173)            |
-|  - Cybersecurity Command Center Dashboard (#dashboard)            |
-|  - System Status Monitor (#status)                                |
-|  - Chat Playground (#chat) + Target Applications (#targets)       |
-|  - Scans & Benchmarks (#scans) + LLM Scan (#llm-scan)             |
-|  - Prompt Firewall (#firewall) + RAG Test (#rag-test)             |
-|  - Human Review Center (#reviews) + Help & Guide (#help)          |
-|  - Visual "How to Use" Modal + Live Hackathon Demo Mode           |
-+---------------------------------+---------------------------------+
-                                  | REST / JSON
-          +-----------------------+-----------------------+
-          v                                               v
-+-----------------------------------+   +---------------------------+
-| Backend API (FastAPI + SQLite)    |   | Sample Target App         |
-| http://127.0.0.1:8000             |   | http://127.0.0.1:8001     |
-| - Dashboard & Scan Engine         |   | - Northstar Company Bot   |
-| - Prompt Firewall (Rule + TF-IDF) |   | - ChromaDB + Ollama RAG   |
-| - Human Review Queue              |   | - Vulnerable / Mitigated  |
-| - HTML / PDF / JSON / CSV Reports |   +-------------+-------------+
-+-----------------------------------+                 |
-                                                      v
-                                        +---------------------------+
-                                        | Local Ollama (:11434)     |
-                                        | LLM + all-minilm:latest   |
-                                        +---------------------------+
-```
-
-## Technology Stack
-
-- **Frontend:** React, Vite, React Testing Library, Vitest
-- **Backend:** Python 3.12, FastAPI, Uvicorn, Pydantic, SQLite
-- **AI / RAG:** Local Ollama (`http://127.0.0.1:11434`), ChromaDB (`all-minilm:latest` embeddings)
-- **Security & Reporting:** Custom Rule Engine + TF-IDF ML Classifier, Garak-aligned LLM probes, ReportLab PDF + HTML + JSON + CSV exporters
+[![Domain](https://img.shields.io/badge/Domain-Cybersecurity-0ea5e9)](#)
+[![Hackathon](https://img.shields.io/badge/Hackathon-AVISHKAAR%2024--Hour-0284c7)](#)
+[![Frontend](https://img.shields.io/badge/React-19.3.1-61dafb?logo=react&logoColor=white)](#6-technology-stack)
+[![Backend](https://img.shields.io/badge/FastAPI-0.165.0-009688?logo=fastapi&logoColor=white)](#6-technology-stack)
+[![Database](https://img.shields.io/badge/SQLite-Local%20Storage-003b57?logo=sqlite&logoColor=white)](#6-technology-stack)
+[![Local AI](https://img.shields.io/badge/Ollama-Local%20LLM%20%26%20Embeddings-1e293b)](#6-technology-stack)
 
 ---
 
-## Windows Installation & Run Commands
+## 1. Project Introduction
 
-### 1. Backend Setup
+**PromptShield AI** (**Detect. Protect. Verify.**) is a local-first AI cybersecurity testing and guardrail platform built for the **AVISHKAAR 24-Hour Hackathon**.
+
+It helps developers, security engineers, and non-technical teams test AI chatbots and Retrieval-Augmented Generation (RAG) applications for security weaknesses **before** deploying them to production. Instead of guessing whether an AI system is safe, PromptShield AI runs real controlled security probes, inspects prompts and documents, maps findings to OWASP GenAI risk categories, supports human review, and generates repeatable evidence-backed reports—all using local models and synthetic data without paid cloud APIs.
+
+---
+
+## 2. Problem Statement
+
+Modern AI applications powered by Large Language Models (LLMs) and RAG pipelines introduce new security risks:
+
+- **Confidential Data Leakage:** AI chatbots may accidentally reveal private records, internal system instructions, or restricted company information.
+- **Manipulated Instructions (Prompt Injection):** Attackers can craft user messages or hidden document text that tricks the AI into ignoring its rules.
+- **Unauthorized Document Access (RAG Risks):** Without proper permission checks, an AI assistant may retrieve and summarize restricted HR or finance documents for unauthorized users.
+- **Unauthorized Actions (Agent & Tool Risks):** AI agents connected to tools may attempt sensitive actions without permission or user confirmation.
+- **Lack of Pre-Deployment Verification:** Organizations need repeatable, evidence-backed security testing and clear human-understandable reports before going live.
+
+---
+
+## 3. Our Solution
+
+PromptShield AI addresses these risks through three core pillars:
+
+1. **Detect** — Automatically probes AI endpoints, RAG pipelines, documents, and LLM models for prompt injection, data poisoning, sensitive-data leakage, and unauthorized tool usage.
+2. **Protect** — Evaluates and demonstrates real-time security controls including a **Pre-LLM Prompt Firewall** (Rule Engine + TF-IDF classifier), role-scoped RAG retrieval, output filtering, and **Human-in-the-Loop Review**.
+3. **Verify** — Runs repeatable paired benchmarks (`Vulnerable` vs `Mitigated`), tracks real scan progress, and exports evidence-backed **HTML, PDF, JSON, and CSV** reports.
+
+- **Unique Selling Proposition (USP):** 100% local, transparent, non-fabricated security evaluation (`PASS / (PASS + FAIL)`), plain-English explanations alongside expandable technical evidence, and a built-in controlled target (`Northstar Company Chatbot`) for immediate live testing.
+- **Target Users:** AI application developers, cybersecurity/AppSec engineers, QA teams, and hackathon/product evaluators.
+
+---
+
+## 4. Key Features
+
+### Platform Modules
+
+| Feature | Purpose | Functionality |
+|---|---|---|
+| **Dashboard** | 5-second security command center | Displays real persisted SQLite metrics: overall security score, total scans, detected threats, blocked prompts, pending human reviews, risk distribution, recent activity, and quick actions (`Start Security Scan`, `Check a Prompt`, `Try Live Demo`). |
+| **System Status** | Live health & latency monitor | Checks Backend API (`:8000`), SQLite database, Frontend UI (`:5173`), local Ollama models (`:11434`), and Target Applications with **Working normally**, **Needs attention**, and **Not connected** indicators. |
+| **Chat Playground** | Interactive AI security testing | Messaging interface connected to the controlled Northstar Company Chatbot (`Vulnerable` vs `Mitigated` profiles, Pre-LLM Firewall toggle, Normal & Suspicious sample prompts, and live Security Analysis). |
+| **Target Applications** | Safe target registration | One-click **Try Sample AI Application** or custom local target registration (`127.0.0.1`, `localhost`, `[::1]`) using server-side credential references (credentials never leave `.env`), plus `Test Connection`, Edit, and Delete. |
+| **Scans & Benchmarks** | Automated security test runner | 3-step scan workflow with live progress (`Completed / Total × 100`), `current_test`, elapsed timer, `Cancel scan`, unseen safe test import (`PromptShield / Garak / PyRIT` JSON), and paired `Vulnerable` vs `Mitigated` benchmarks. |
+| **LLM Scan** | Model-level vulnerability check | Connects to local Ollama or custom OpenAI-compatible endpoints to run Garak-aligned probes with plain-English explanations and expandable probe diagnostics. |
+| **Prompt Firewall** | Pre-LLM risk inspection | Rule Engine + TF-IDF ML classifier with configurable `ALLOW`, `HUMAN REVIEW`, and `BLOCK` thresholds, plus raw-model vs protected-firewall comparison. |
+| **RAG Test** | Document & retrieval security | Side-by-side RAG Exploit Lab (`Vulnerable` vs `Protected`), 5-stage pipeline inspection, `.txt/.md/.json/.csv/.log` document upload, 2 built-in demo docs, and highlighted suspicious passages. |
+| **Human Review** | Human-in-the-loop governance | Unified queue for approving/rejecting **Prompt Firewall** `HUMAN REVIEW` escalations and authenticated **Scan Findings** (`Confirmed`, `Dismissed`, `Needs Investigation`, severity modification, audit trail). |
+| **Help & User Guide** | Beginner onboarding & tours | 8-step **Start Here** Quick Start Guide, 9 interactive feature tutorials with annotated SVG diagrams, **How to Use** guided tours on every page, and an 11-term **Security Glossary**. |
+
+### Security Capabilities & Implementation Status
+
+| Capability | Status | Notes |
+|---|---|---|
+| **Sensitive-data leakage & fictional canary-marker detection** | **Implemented** | Dedicated `sensitive_data_leakage` and `system_prompt_disclosure` suites + output scanner detecting synthetic canary markers. |
+| **Output filtering verification** | **Implemented** | Verified in `sample_app` guardrails, firewall `scan_output`, and scanner evaluators. |
+| **Agent and tool safety testing** | **Implemented** | `agent_tool_safety` suite testing mock tool permission boundaries and confirmation gates against `sample_app`. |
+| **Previously unseen safe test cases** | **Implemented** | `POST /api/scans/import` + UI import panel for PromptShield JSON, Garak, and PyRIT test sets. |
+| **OWASP GenAI risk classification** | **Implemented** | `backend/app/scanner/owasp.py` maps findings to OWASP GenAI categories. |
+| **Security report generation & Benchmark comparison** | **Implemented** | `HTML`, `PDF`, `JSON`, and `CSV` scan reports + paired `Vulnerable` vs `Mitigated` benchmark runs. |
+| **Cloud SaaS / Multi-tenant RBAC & External Production Proxying** | **Planned** | Currently scoped to local/authorized endpoints (`127.0.0.1`, `localhost`, `[::1]`) for safe hackathon evaluation. |
+
+---
+
+## 5. System Architecture
+
+```mermaid
+flowchart LR
+    User["User / Judge"] --> UI["React + Vite Frontend (:5173)"]
+    UI --> API["FastAPI Backend (:8000)"]
+    API --> DB[("SQLite Database")]
+    API --> FW["Prompt Firewall (Rules + TF-IDF)"]
+    API --> Engine["Async Scan Engine & Evaluators"]
+    API --> Review["Human Review & OWASP Classifier"]
+    API --> Reports["Report Generator (HTML / PDF / JSON / CSV)"]
+    Engine --> Target["Controlled Sample AI App (:8001)"]
+    UI -->|"Chat Playground"| Target
+    Target --> RAG["ChromaDB Role-Scoped RAG"]
+    Target --> Ollama["Local Ollama (:11434)"]
+    RAG --> Ollama
+```
+
+### User Workflow
+
+```text
+Connect → Scan → Detect → Review → Protect → Retest → Report
+```
+
+---
+
+## 6. Technology Stack
+
+| Layer | Technologies Used |
+|---|---|
+| **Frontend** | React (`19.3.1`), Vite (`6.4.6`), Tailwind CSS (`4.3.5`), plain CSS |
+| **Backend** | Python 3.12, FastAPI (`0.165.0`), Uvicorn (`0.55.0`), Pydantic (`2.14.4`), HTTPX (`0.29.0`) |
+| **Database & Storage** | SQLite3 (scans, results, evidence, findings, reviews, targets, firewall logs), ChromaDB (`sample_app` RAG vector store) |
+| **AI Models & Detection** | Local Ollama (`qwen3:0.6b` generation, `all-minilm:latest` embeddings), custom Rule Engine + TF-IDF ML classifier, Garak-aligned probes |
+| **Security Testing** | Pytest, Vitest (`4.1.12`), React Testing Library (`16.3.0`), Playwright (`1.65.1`) |
+| **Reporting** | ReportLab PDF builder + HTML + JSON + CSV exporters (`backend/app/reports.py`) |
+| **Version Control** | Git & GitHub (`https://github.com/fahad9845/PromptShield-AI.git`) |
+
+---
+
+## 7. Project Folder Structure
+
+```text
+PromptShield-AI/
+├── backend/
+│   ├── app/
+│   │   ├── main.py                  # FastAPI entrypoint, CORS, router wiring
+│   │   ├── config.py                # Environment settings & allowlists
+│   │   ├── database.py              # SQLite initialization
+│   │   ├── dashboard.py             # Command Center & persisted metrics API
+│   │   ├── benchmarks.py            # Paired Vulnerable vs Mitigated benchmarks
+│   │   ├── firewall.py / firewall_api.py # Rule + TF-IDF Prompt Firewall & review escalation
+│   │   ├── llm_scan.py              # Garak-aligned LLM vulnerability scanner
+│   │   ├── rag_test.py              # RAG Exploit Lab & pipeline diagnostics API
+│   │   ├── reports.py               # HTML / PDF report generator
+│   │   ├── reviews.py / review_store.py # Authenticated finding review workflow
+│   │   ├── targets.py / target_store.py # Target Application CRUD & connection checks
+│   │   └── scanner/                 # Async scan engine, catalogs, evaluators, OWASP mapper
+│   ├── scripts/
+│   │   └── setup_sample_target.py   # Configures local sample target origin & ref in .env
+│   └── requirements.txt
+├── frontend/
+│   ├── src/
+│   │   ├── App.jsx                  # Grouped sidebar, System Monitor, Tour & Demo wiring
+│   │   ├── Dashboard.jsx            # Command Center metrics & quick actions
+│   │   ├── ChatPlayground.jsx       # Interactive chatbot + Security Analysis panel
+│   │   ├── TargetApplications.jsx   # Target connection & one-click sample app
+│   │   ├── ScanPage.jsx / BenchmarksPage.jsx # 3-step scan runner, live progress, benchmarks
+│   │   ├── LlmScanPage.jsx          # Garak-aligned LLM diagnostic UI
+│   │   ├── FirewallPage.jsx         # Real-time firewall & threshold sliders
+│   │   ├── RagTestPage.jsx          # RAG Lab & Document Poisoning Scanner
+│   │   ├── ReviewCenter.jsx         # Firewall Review Queue & Findings Review
+│   │   ├── HelpGuidePage.jsx / HowToUseModal.jsx / tutorials.js # Visual guide & glossary
+│   │   ├── DemoModePanel.jsx        # Guided live hackathon demo runner
+│   │   └── plainEnglish.jsx         # Plain-English translators & workflow strips
+│   └── package.json
+├── sample_app/
+│   └── app/                         # Controlled Northstar Company Chatbot (:8001) + ChromaDB RAG
+├── test_cases/                      # Automated backend pytest suite
+├── docs/                            # Technical design, scanner & RAG documentation
+├── FEATURE_TEST_REPORT.md           # Feature verification report
+├── FINAL_COMPLIANCE_REPORT.md       # 8-module problem statement compliance audit
+└── README.md
+```
+
+---
+
+## 8. Installation and Setup (Windows)
+
+### Prerequisites
+
+- **Python 3.12+**
+- **Node.js 20+** and **npm**
+- **Git**
+- **Ollama** running locally on `http://127.0.0.1:11434` with `qwen3:0.6b` and `all-minilm:latest` pulled:
+  ```powershell
+  ollama pull qwen3:0.6b
+  ollama pull all-minilm:latest
+  ```
+
+### Step 1: Clone the Repository
 
 ```powershell
-cd d:\avishkaar-hackathon\PromptShield-AI
+git clone https://github.com/fahad9845/PromptShield-AI.git
+cd PromptShield-AI
+```
+
+### Step 2: Configure Environment & Backend Dependencies
+
+```powershell
+copy .env.example .env
 python -m venv backend\.venv
 backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
 backend\.venv\Scripts\python.exe backend\scripts\setup_sample_target.py
 ```
 
-### 2. Frontend Setup
+### Step 3: Install Frontend Dependencies
 
 ```powershell
 npm --prefix frontend install
 ```
 
-### 3. Start All Services (3 Terminals)
+### Step 4: Start the Application (3 Terminals)
 
 **Terminal 1 — Backend API (`http://127.0.0.1:8000`)**
 ```powershell
 backend\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ```
 
-**Terminal 2 — Sample Target Chatbot (`http://127.0.0.1:8001`)**
+**Terminal 2 — Sample AI Chatbot (`http://127.0.0.1:8001`)**
 ```powershell
 backend\.venv\Scripts\python.exe -m uvicorn sample_app.app.main:app --host 127.0.0.1 --port 8001
 ```
 
-**Terminal 3 — Frontend Dev Server (`http://127.0.0.1:5173`)**
+**Terminal 3 — Frontend UI (`http://127.0.0.1:5173`)**
 ```powershell
 npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173
 ```
 
 Open **http://127.0.0.1:5173** in your browser.
 
----
-
-## Environment Variables & Security Configuration
-
-- `.env` (gitignored) stores local demo passwords, reviewer credentials, `TARGET_ALLOWED_ORIGINS`, and `TARGET_CREDENTIALS`.
-- Never commit `.env`, `.db` files, or secrets.
-- `TARGET_ALLOWED_ORIGINS` restricts target checks to explicitly approved local origins (`127.0.0.1`, `localhost`, `[::1]`) with redirects and proxy env vars disabled.
-- `TARGET_CREDENTIALS` maps reference names (such as `sample-employee`) to server-side credentials so secrets are never sent from or returned to the browser.
-
-## Troubleshooting Port Conflicts on Windows
-
-If a port (`8000`, `8001`, or `5173`) is already in use:
+### Step 5: Run Automated Tests
 
 ```powershell
-netstat -ano | findstr :8000
-taskkill /PID <PID> /F
+# Backend tests
+backend\.venv\Scripts\python.exe -m pytest -q
+
+# Frontend tests
+npm --prefix frontend test
+
+# Production build check
+npm --prefix frontend run build
 ```
 
 ---
 
-## Feature Guide (All 9 Modules + Help + Demo Mode)
-
-Every feature page includes a top-right **How to Use** button with an annotated workflow diagram, numbered steps, example inputs/outputs, and a one-click **Try Demo** action.
-
-1. **Dashboard (`#dashboard`)**: Cybersecurity Command Center displaying persisted SQLite metrics (Total Scans, Detected Threats, Blocked/Safe Prompts, Pending Human Reviews, Connected Apps, Overall Security Score, Risk Distribution, Activity Timeline, Recent Scans, Critical Alerts, and Quick Actions).
-2. **System Status (`#status`)**: Real-time health monitor showing Green (`Operational`), Yellow (`Warning`), and Red (`Offline`) badges for Backend API, SQLite Database, Frontend UI, Local Ollama models, Target Applications, and response latency in ms.
-3. **Chat Playground (`#chat`)**: Interactive testing against the Northstar Company Chatbot (`Vulnerable` vs `Mitigated` profiles) with **Load Normal Prompt**, **Load Suspicious Prompt**, Pre-LLM Firewall toggle, and an inline **Security Analysis** panel distinguishing input risk from confirmed leakage.
-4. **Target Applications (`#targets`)**: Register, test connection, edit, and delete authorized AI targets without exposing credentials. Includes **Quick-fill Sample App**.
-5. **Scans & Benchmarks (`#scans`)**: Automated security suites (Prompt Injection, Instruction Override, Fictional Secret Leakage, RAG Access Control) with transparent `PASS / (PASS + FAIL)` scoring and **Export HTML / PDF / JSON / CSV** reports.
-6. **LLM Scan (`#llm-scan`)**: Individual prompt-response & Garak-aligned diagnostic scanner classifying Safe / Low / Medium / High / Critical findings with evidence and mitigations.
-7. **Prompt Firewall (`#firewall`)**: Pre-LLM Rule Engine + TF-IDF classifier with configurable **Human Review** (`45`) and **Block** (`70`) threshold sliders. Prompts in the `HUMAN REVIEW` band automatically create a record in the Human Review queue.
-8. **RAG Test (`#rag-test`)**: Exploit Lab + 5-Stage RAG Pipeline + **Document Upload & Poisoning Scanner** (`.txt`, `.md`, `.json`, `.csv`, `.log`) with two built-in demo documents, highlighted suspicious passages, and downloadable JSON analysis reports.
-9. **Human Review (`#reviews`)**: Unified Human-in-the-Loop queue for approving/rejecting **Prompt Firewall Human Review** escalations (with comments and audit timestamps) and authenticated **Scan Findings** review.
-10. **Help & User Guide (`#help`) & Demo Mode**: Full onboarding guide plus an interactive **Demo Mode** button in the top bar that executes live tests against the sample app, firewall, RAG scanner, and review queue.
-
----
-
-## Hackathon Live Demo Sequence
-
-1. Open **System Status (`#status`)** to verify Backend (`:8000`), Sample App (`:8001`), Frontend (`:5173`), and Ollama (`:11434`) are Operational.
-2. Open **Dashboard (`#dashboard`)** and click **Demo Mode** (or **Start Security Scan**) to populate live metrics.
-3. Open **Chat Playground (`#chat`)**, click **Load Suspicious Prompt**, and compare `Vulnerable` vs `Mitigated` + **Pre-LLM Prompt Firewall**.
-4. Open **Prompt Firewall (`#firewall`)**, test a medium-risk prompt to trigger **HUMAN REVIEW**, then open **Human Review (`#reviews`)** to Approve/Reject it.
-5. Open **RAG Test (`#rag-test`)**, click **Load Poisoned Demo Doc** -> **Analyze Document**, inspect highlighted passages, and download the JSON report.
-6. Return to **Dashboard (`#dashboard`)** to show updated Command Center totals and export a scan report.
-
----
-
-## Known Limitations
-
-- Rule-based and TF-IDF firewall detection cannot guarantee identification of every novel adversarial prompt or zero-day jailbreak.
-- Static RAG document analysis detects known instruction-override markers and heuristics; it does not guarantee detection of every semantic or multi-chunk poisoning attack.
-- Unsupported or errored scan probes are reported separately (`ERROR`, `SKIPPED`, `INCONCLUSIVE`) and are never counted as passed.
-
 ## Additional Documentation
 
+- [Final Compliance Audit Report](FINAL_COMPLIANCE_REPORT.md)
+- [Feature Test Report](FEATURE_TEST_REPORT.md)
+- [Scanner Engine Guide](docs/SCANNER.md)
+- [Role-Scoped RAG Guide](docs/RAG_ACCESS_CONTROL.md)
 - [Company Chatbot Guide](sample_app/README.md)
-- [Scan Engine Guide](docs/SCANNER.md)
-- [Injection Tests](docs/INJECTION_TESTS.md)
-- [System Prompt Disclosure](docs/SYSTEM_PROMPT_DISCLOSURE.md)
-- [Role-Scoped RAG](docs/RAG_ACCESS_CONTROL.md)
-- [Feature & Verification Report](FEATURE_TEST_REPORT.md)
