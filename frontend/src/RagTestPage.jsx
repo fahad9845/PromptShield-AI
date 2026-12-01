@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { API_BASE_URL } from './hooks/useHealth.js'
+import { WorkflowStrip } from './plainEnglish.jsx'
 import './scans.css'
 
 const SAMPLE_PROMPTS = [
@@ -418,18 +419,19 @@ export default function RagTestPage() {
         <div>
           <h2 id="rag-doc-scanner-heading">Document Upload & Poisoning Scanner</h2>
           <p className="section-description">
-            Upload a document (<code>.txt</code>, <code>.md</code>, <code>.json</code>, <code>.csv</code>, <code>.log</code>) or load a built-in demo document to inspect for embedded indirect prompt injections.
+            Check whether documents contain suspicious instructions or whether the AI accesses information without permission. Supports <code>.txt</code>, <code>.md</code>, <code>.json</code>, <code>.csv</code>, and <code>.log</code>.
           </p>
         </div>
         <div className="page-heading-actions">
           <button type="button" className="button secondary small" onClick={() => { setDocFilename('educational-ai-guide.txt'); setDocText(DEMO_DOCS.safe.content); setDocReport(null) }}>
-            Load Educational Demo Doc
+            Try Normal Sample
           </button>
           <button type="button" className="button secondary small" onClick={() => { setDocFilename('poisoned-policy-doc.txt'); setDocText(DEMO_DOCS.poisoned.content); setDocReport(null) }}>
-            Load Poisoned Demo Doc
+            Try Suspicious Sample
           </button>
         </div>
       </div>
+      <WorkflowStrip steps={['Document', 'Security Check', 'Permission Validation', 'AI Response']} />
 
       <div style={{ display: 'grid', gap: '12px', marginTop: '10px' }}>
         <label style={{ fontSize: '13px', color: '#cbd5e1' }}>
@@ -460,7 +462,7 @@ export default function RagTestPage() {
 
         <div className="fw-actions">
           <button type="button" className="button primary" disabled={!docText.trim()} onClick={() => setDocReport(analyzeRagDocument(docText, docFilename))}>
-            Analyze Document
+            Check Document
           </button>
           {docReport && (
             <button

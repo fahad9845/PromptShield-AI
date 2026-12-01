@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { API_BASE_URL } from './hooks/useHealth.js'
+import { toPlainEnglish, WorkflowStrip } from './plainEnglish.jsx'
 import './scans.css'
 
 const PRESETS = [
@@ -187,9 +188,10 @@ export default function FirewallPage() {
     <section className="panel scan-setup" aria-labelledby="fw-scan-heading">
       <div className="section-heading">
         <h2 id="fw-scan-heading">Real-Time Prompt Security Firewall</h2>
-        <span className="scan-state">Rule Engine + ML Classifier + Risk Score</span>
+        <span className="scan-state">Simulation Check (Standalone) · Enforced in Chat</span>
       </div>
-      <p>Scans user prompts and external context before they reach the AI model, or demonstrates live how the raw Ollama model reacts without protection vs blocked by the firewall.</p>
+      <p>Check a message for security risks before sending it to the AI. Standalone scans below simulate the decision; enabling <strong>Pre-LLM Prompt Firewall</strong> in Chat Playground enforces it before forwarding to the model.</p>
+      <WorkflowStrip steps={['User Message', 'Security Check', 'Allow / Review / Block', 'AI Application']} />
 
       <div className="fw-presets" aria-label="Quick attack and safe presets">
         {PRESETS.map(p => (
@@ -237,8 +239,19 @@ export default function FirewallPage() {
             <article className="bench-kpi"><span>Risk score</span><strong>{scanResult.risk_score}/100</strong></article>
             <article className="bench-kpi"><span>ML malicious prob.</span><strong>{Math.round((scanResult.ml_classifier?.malicious_probability ?? 0) * 100)}%</strong></article>
           </div>
-          <p><strong>Reason:</strong> {scanResult.reason}</p>
-          {scanResult.recommended_action && <p><strong>Recommended Action:</strong> {scanResult.recommended_action}</p>}
+          <div className="plain-explain" style={{ marginBottom: '10px' }}>
+            <div>
+              <strong>Decision Meaning:</strong>{' '}
+              {scanResult.action === 'ALLOW'
+                ? 'ALLOW — No blocking rule was triggered.'
+                : scanResult.action === 'BLOCK'
+                  ? 'BLOCK — A security rule detected a serious risk.'
+                  : 'HUMAN REVIEW — A person needs to check this message.'}
+            </div>
+            <div><strong>What happened?</strong> {toPlainEnglish(scanResult.attack_category || scanResult.reason).what}</div>
+            <div><strong>Why was this decision made?</strong> {scanResult.reason}</div>
+            <div><strong>What should you do next?</strong> {scanResult.recommended_action || toPlainEnglish(scanResult.attack_category).fix}</div>
+          </div>
           {scanResult.review_id && (
             <p className="review-notice">Created pending Human Review record (<code>{scanResult.review_id.slice(0, 8)}</code>). <a href="#reviews">Open Human Review →</a></p>
           )}
@@ -246,7 +259,7 @@ export default function FirewallPage() {
             <p className="scan-note">All detected categories: {scanResult.detected_categories.join(' · ')}</p>
           )}
           <details style={{ marginTop: '10px' }}>
-            <summary>Rule-Based Engine ({scanResult.rule_engine?.hits?.length ?? 0} hits) &amp; ML Classifier breakdown</summary>
+            <summary>Technical Details — Rule Engine ({scanResult.rule_engine?.hits?.length ?? 0} hits) &amp; ML Classifier</summary>
             <pre>{JSON.stringify({ rule_engine: scanResult.rule_engine, ml_classifier: scanResult.ml_classifier }, null, 2)}</pre>
           </details>
         </div>

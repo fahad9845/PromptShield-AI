@@ -100,16 +100,21 @@ export function SystemMonitor({ health }) {
           {checking ? 'Refreshing…' : 'Refresh Status'}
         </button>
       </div>
-      <p className="section-description">Green = Operational, Yellow = Warning, Red = Offline. Status is reported only from live health checks.</p>
+      <p className="section-description">Green = Working normally, Orange = Needs attention, Red = Not connected. Checked live from your local services.</p>
       <dl className="endpoint-details">
-        <dt>Backend server &amp; API</dt><dd>{badge(backendState, backendState === 'operational' ? 'Operational' : backendState === 'warning' ? 'Warning' : 'Offline')}</dd>
-        <dt>Frontend UI</dt><dd>{badge('operational', 'Operational')}</dd>
-        <dt>SQLite database</dt><dd>{badge(health.status === 'connected' ? 'operational' : 'offline', health.status === 'connected' ? 'Operational' : 'Offline')}</dd>
-        <dt>Ollama AI models</dt><dd>{badge(ollamaReachable ? 'operational' : health.status === 'connected' ? 'warning' : 'offline', ollamaReachable ? `Operational (${monitor.ollama.ollama.models.length} models)` : 'Warning / Offline')}</dd>
-        <dt>Target applications</dt><dd>{badge(connectedTargets > 0 ? 'operational' : totalTargets > 0 ? 'warning' : 'offline', `${connectedTargets} / ${totalTargets} Connected`)}</dd>
+        <dt>Backend server &amp; API</dt><dd>{badge(backendState, backendState === 'operational' ? 'Working normally' : backendState === 'warning' ? 'Needs attention' : 'Not connected')}</dd>
+        <dt>Frontend UI</dt><dd>{badge('operational', 'Working normally')}</dd>
+        <dt>SQLite database</dt><dd>{badge(health.status === 'connected' ? 'operational' : 'offline', health.status === 'connected' ? 'Working normally' : 'Not connected')}</dd>
+        <dt>Ollama AI models</dt><dd>{badge(ollamaReachable ? 'operational' : health.status === 'connected' ? 'warning' : 'offline', ollamaReachable ? `Working normally (${monitor.ollama.ollama.models.length} models)` : 'Needs attention')}</dd>
+        <dt>Target applications</dt><dd>{badge(connectedTargets > 0 ? 'operational' : totalTargets > 0 ? 'warning' : 'offline', connectedTargets > 0 ? `Working normally (${connectedTargets}/${totalTargets})` : totalTargets > 0 ? 'Needs attention' : 'Not connected')}</dd>
         <dt>Response latency</dt><dd>{latencyMs !== null ? `${latencyMs} ms` : 'Measuring…'}</dd>
         <dt>Last health check</dt><dd>{health.checkedAt ? health.checkedAt.toLocaleTimeString() : 'Pending'}</dd>
       </dl>
+      {(!ollamaReachable || backendState !== 'operational' || connectedTargets === 0) && (
+        <p className="scan-note" style={{ marginTop: '10px' }}>
+          <strong>How to fix connection problems:</strong> Ensure the backend is running on port 8000, the sample AI app is running on port 8001, Ollama is running locally, and at least one target is connected in Target Applications.
+        </p>
+      )}
     </section>
   )
 }
@@ -156,17 +161,23 @@ export default function App() {
       <a className="skip-link" href="#main-content">Skip to content</a>
       <aside className="sidebar">
         <a className="brand" href="#dashboard" aria-label="PromptShield AI home"><span className="brand-mark"><Icon name="shield" /></span><span>PromptShield <span className="brand-ai">AI</span><small>AI SECURITY WORKSPACE</small></span></a>
-        <div className="nav-section-label">WORKSPACE</div>
         <nav aria-label="Main navigation">
+          <div className="nav-section-label">OVERVIEW</div>
           <a className={`nav-link ${page === 'dashboard' ? 'active' : ''}`} href="#dashboard" aria-current={page === 'dashboard' ? 'page' : undefined}><Icon name="grid" />Dashboard</a>
           <a className={`nav-link ${page === 'status' ? 'active' : ''}`} href="#status" aria-current={page === 'status' ? 'page' : undefined}><Icon name="pulse" />System status</a>
-          <a className={`nav-link ${page === 'chat' ? 'active' : ''}`} href="#chat" aria-current={page === 'chat' ? 'page' : undefined}><Icon name="terminal" />Chat playground</a>
+
+          <div className="nav-section-label" style={{ marginTop: '10px' }}>SECURITY TESTING</div>
           <a className={`nav-link ${page === 'targets' ? 'active' : ''}`} href="#targets" aria-current={page === 'targets' ? 'page' : undefined}><Icon name="layers" />Target Applications</a>
+          <a className={`nav-link ${page === 'chat' ? 'active' : ''}`} href="#chat" aria-current={page === 'chat' ? 'page' : undefined}><Icon name="terminal" />Chat playground</a>
           <a className={`nav-link ${page === 'scans' || page === 'benchmarks' ? 'active' : ''}`} href="#scans" aria-current={page === 'scans' || page === 'benchmarks' ? 'page' : undefined}><Icon name="shield" />Scans &amp; Benchmarks</a>
-          <a className={`nav-link ${page === 'llm-scan' ? 'active' : ''}`} href="#llm-scan" aria-current={page === 'llm-scan' ? 'page' : undefined}><Icon name="terminal" />LLM scan</a>
-          <a className={`nav-link ${page === 'firewall' ? 'active' : ''}`} href="#firewall" aria-current={page === 'firewall' ? 'page' : undefined}><Icon name="pulse" />Prompt Firewall</a>
+          <a className={`nav-link ${page === 'llm-scan' ? 'active' : ''}`} href="#llm-scan" aria-current={page === 'llm-scan' ? 'page' : undefined}><Icon name="code" />LLM scan</a>
           <a className={`nav-link ${page === 'rag-test' ? 'active' : ''}`} href="#rag-test" aria-current={page === 'rag-test' ? 'page' : undefined}><Icon name="database" />RAG Test</a>
+
+          <div className="nav-section-label" style={{ marginTop: '10px' }}>PROTECTION</div>
+          <a className={`nav-link ${page === 'firewall' ? 'active' : ''}`} href="#firewall" aria-current={page === 'firewall' ? 'page' : undefined}><Icon name="pulse" />Prompt Firewall</a>
           <a className={`nav-link ${page === 'reviews' ? 'active' : ''}`} href="#reviews" aria-current={page === 'reviews' ? 'page' : undefined}><Icon name="info" />Human review</a>
+
+          <div className="nav-section-label" style={{ marginTop: '10px' }}>SUPPORT</div>
           <a className={`nav-link ${page === 'help' ? 'active' : ''}`} href="#help" aria-current={page === 'help' ? 'page' : undefined}><Icon name="layers" />Help &amp; User Guide</a>
         </nav>
         <div className="sidebar-bottom"><div className="foundation-note"><Icon name="layers" /><strong>Local security evaluation</strong><p>Controlled tests use synthetic data and an authorized local target.</p><span className="step-tag">LOCAL DEMO</span></div><div className="sidebar-version"><span>PromptShield AI</span><span>v0.1.0</span></div></div>

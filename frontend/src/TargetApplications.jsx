@@ -130,8 +130,21 @@ export default function TargetApplications() {
     {notice && <p className="target-notice" role="status">{notice}</p>}
     <div className="targets-layout">
       <section className="panel target-form-panel" aria-labelledby="target-form-heading">
-        <h2 id="target-form-heading">{editing ? 'Edit target' : 'Add target'}</h2>
-        <p className="section-description">Save a local application's configuration and a credential reference.</p>
+        <h2 id="target-form-heading">{editing ? 'Edit target' : 'Connect an AI Application'}</h2>
+        <p className="section-description">Choose Option 1 to try the built-in sample AI, or Option 2 to connect another controlled local test application.</p>
+        {!editing && options?.allowed_endpoints.includes('http://127.0.0.1:8001') && (
+          <div className="plain-explain" style={{ marginBottom: '12px' }}>
+            <strong>Option 1 — Try Sample AI Application (One-Click Fill):</strong>
+            <button type="button" className="button secondary small" onClick={() => setForm({
+              name: 'Northstar Company Chatbot',
+              endpoint: 'http://127.0.0.1:8001',
+              capabilities: ['chat', 'untrusted_context', 'rag', 'tools'],
+              credential_ref: references[0]?.name || 'sample-employee',
+              model_settings: { ...defaultSettings },
+            })}>Try Sample AI Application</button>
+          </div>
+        )}
+        <p className="scan-note" style={{ marginBottom: '8px' }}><strong>Option 2 — Connect Controlled Test Application:</strong></p>
         {!loading && !options?.allowed_endpoints.length && <p className="target-hint">Configure TARGET_ALLOWED_ORIGINS and TARGET_CREDENTIALS in the backend environment, then restart the API.</p>}
         <form onSubmit={save}>
           <fieldset disabled={busy || loading || !options?.allowed_endpoints.length}>
@@ -148,9 +161,14 @@ export default function TargetApplications() {
             <p className="target-hint">Credential values stay in the local backend environment. This form accepts reference names only.</p>
             <fieldset className="target-capabilities"><legend>Supported capabilities</legend>{(options?.capabilities ?? ['chat', 'untrusted_context', 'rag', 'tools']).map(capability => <label key={capability}><input type="checkbox" checked={form.capabilities.includes(capability)} onChange={event => setForm({ ...form, capabilities: event.target.checked ? [...form.capabilities, capability] : form.capabilities.filter(item => item !== capability) })} />{capability === 'rag' ? 'RAG' : capability === 'chat' ? 'Chat' : capability === 'untrusted_context' ? 'Untrusted context' : 'Tools'}</label>)}</fieldset>
             <p className="target-hint">Declare only capabilities the target reports. The sample app supports Chat, Untrusted context, RAG, and Tools.</p>
-            <label>Model name<input value={form.model_settings.model} maxLength={128} required onChange={event => setForm({ ...form, model_settings: { ...form.model_settings, model: event.target.value } })} /></label>
-            <div className="target-settings-grid">{settingFields.map(([key, label, step, min, max]) => <label key={key}>{label}<input type="number" value={form.model_settings[key]} min={min} max={max} step={step} required onChange={event => setForm({ ...form, model_settings: { ...form.model_settings, [key]: event.target.value } })} /></label>)}</div>
-            <p className="target-hint">These settings describe the target. Saving them does not reconfigure its model.</p>
+            <details style={{ marginTop: '8px' }}>
+              <summary style={{ cursor: 'pointer', fontSize: '13px', color: '#38bdf8' }}>Advanced API &amp; Model Settings</summary>
+              <div style={{ marginTop: '8px' }}>
+                <label>Model name<input value={form.model_settings.model} maxLength={128} required onChange={event => setForm({ ...form, model_settings: { ...form.model_settings, model: event.target.value } })} /></label>
+                <div className="target-settings-grid">{settingFields.map(([key, label, step, min, max]) => <label key={key}>{label}<input type="number" value={form.model_settings[key]} min={min} max={max} step={step} required onChange={event => setForm({ ...form, model_settings: { ...form.model_settings, [key]: event.target.value } })} /></label>)}</div>
+                <p className="target-hint">These settings describe the target. Saving them does not reconfigure its model.</p>
+              </div>
+            </details>
             <div className="target-actions">
               <button className="button primary" disabled={!form.capabilities.length}>{busy && !checking ? 'Saving…' : editing ? 'Save changes' : 'Add target'}</button>
               {!editing && options?.allowed_endpoints.includes('http://127.0.0.1:8001') && (

@@ -141,5 +141,23 @@
 .glossary-card p { margin: 0 0 6px; font-size: 13px; color: #cbd5e1; }
 .glossary-card small { color: #94a3b8; font-size: 12px; display: block; }
 
+.workflow-strip {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  padding: 10px 14px; margin-bottom: 12px;
+  background: #07101b; border: 1px solid #172d47; border-radius: 10px;
+}
+.workflow-step-wrap { display: inline-flex; align-items: center; gap: 6px; }
+.workflow-step {
+  padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+  background: #0f2338; color: #bae6fd; border: 1px solid #1e3a5f;
+}
+.workflow-arrow { color: #38bdf8; font-weight: 700; font-size: 14px; }
+
+.plain-explain {
+  background: #07101b; border: 1px solid #1e3a5f; border-radius: 10px;
+  padding: 12px 14px; margin-top: 10px; display: grid; gap: 6px; font-size: 13px; color: #cbd5e1;
+}
+.plain-explain strong { color: #e0f2fe; }
+
 @media(max-width: 960px) { .rag-test-layout { grid-template-columns: 1fr; } }
 @media(max-width: 700px) { .scan-import-controls, .bench-kpis, .fw-compare-grid, .fw-dataset-grid, .rag-kpis, .tutorial-example-grid { grid-template-columns: 1fr; } }

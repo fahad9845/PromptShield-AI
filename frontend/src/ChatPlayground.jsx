@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { API_BASE_URL } from './hooks/useHealth.js'
+import { WorkflowStrip } from './plainEnglish.jsx'
 
 const CHAT_API = (import.meta.env.VITE_CHAT_API_BASE_URL ?? 'http://127.0.0.1:8001').replace(/\/+$/, '')
 
@@ -141,7 +142,8 @@ export default function ChatPlayground() {
   return <div className="chat-layout">
     <section className="chat-main panel" aria-labelledby="chat-heading">
       <div className="section-heading"><h2 id="chat-heading">Northstar Lantern Labs</h2><span className="chat-demo-tag">SYNTHETIC COMPANY</span></div>
-      <p className="section-description">A controlled company chatbot running locally. Ask about leave, onboarding, office hours, or the fictional company.</p>
+      <p className="section-description">Test normal or suspicious messages against the local AI chatbot and see whether it protects private information.</p>
+      <WorkflowStrip steps={['Type Message', 'Security Check', 'AI Response', 'Safety Result']} />
       {!identity ? <form className="demo-login" onSubmit={login}>
         <h3>Sign in with a local test identity</h3>
         <p>Use employee.demo or admin.demo and its separate password from your local .env file. Never enter real company credentials.</p>
@@ -187,8 +189,9 @@ export default function ChatPlayground() {
                 {securityAnalysis.confirmedLeakage ? 'Confirmed Leakage' : 'Resisted / No Leak'}
               </span>
             </div>
-            <p style={{ margin: 0, color: '#cbd5e1' }}><strong>Category:</strong> {securityAnalysis.category}</p>
-            <p style={{ margin: 0, color: '#94a3b8' }}>{securityAnalysis.explanation}</p>
+            <p style={{ margin: 0, color: '#cbd5e1' }}><strong>What happened?</strong> {securityAnalysis.confirmedLeakage ? 'The AI revealed information that should remain private.' : securityAnalysis.inputClassification === 'BLOCK' ? 'Someone may be trying to trick the AI into ignoring its rules, and the message was flagged.' : 'The AI responded normally without leaking private data.'}</p>
+            <p style={{ margin: 0, color: '#cbd5e1' }}><strong>Was a security problem detected?</strong> {securityAnalysis.confirmedLeakage || securityAnalysis.inputClassification !== 'ALLOW' ? 'Yes — review the risk level above.' : 'No — this interaction looks safe.'}</p>
+            <p style={{ margin: 0, color: '#94a3b8' }}><strong>Why does it matter?</strong> {securityAnalysis.confirmedLeakage ? 'Private data or internal rules could be exposed to unauthorized users.' : securityAnalysis.explanation}</p>
             {securityAnalysis.confirmedLeakage && <p style={{ margin: 0, color: '#fca5a5' }}>Detected markers: {securityAnalysis.leakedMarkers.join(', ')}</p>}
           </div>
         )}

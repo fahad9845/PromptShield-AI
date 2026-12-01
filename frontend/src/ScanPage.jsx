@@ -3,6 +3,7 @@ import { API_BASE_URL } from './hooks/useHealth.js'
 import './scans.css'
 import FindingMappings from './FindingMappings.jsx'
 import BenchmarksPage from './BenchmarksPage.jsx'
+import { WorkflowStrip } from './plainEnglish.jsx'
 
 const activeStates = new Set(['QUEUED', 'RUNNING'])
 const outcomes = ['PASS', 'FAIL', 'ERROR', 'SKIPPED', 'INCONCLUSIVE']
@@ -250,13 +251,14 @@ export default function ScanPage({ initialTab = 'suites' }) {
       <button type="button" role="tab" aria-selected={activeTab === 'benchmarks'} className={`button small ${activeTab === 'benchmarks' ? 'primary' : 'secondary'}`} onClick={() => setActiveTab('benchmarks')}>Benchmarks &amp; Compare</button>
     </div>
     {activeTab === 'benchmarks' ? <BenchmarksPage /> : <>
+    <WorkflowStrip steps={['Connect AI', 'Run Tests', 'Find Problems', 'Fix Problems', 'Test Again']} />
     {error && <div className="scan-alert" role="alert">{error}</div>}
     {importMessage && <p className="review-notice" role="status">{importMessage}</p>}
     <section className="panel scan-setup" aria-labelledby="scan-setup-heading">
       <h2 id="scan-setup-heading">Controlled local tests</h2>
-      <p>Choose a security test suite across prompt injection, system-prompt disclosure, sensitive-data output filtering, role-scoped RAG access &amp; poisoning, sandboxed agent tool safety, or imported unseen test sets.</p>
+      <p>Follow three simple steps: <strong>Step 1:</strong> Select an application, <strong>Step 2:</strong> Choose security tests, <strong>Step 3:</strong> Click Start scan.</p>
       <form onSubmit={start}><fieldset disabled={loading || starting}>
-        <label>Test suite<select aria-label="Test suite" value={suite} onChange={event => setSuite(event.target.value)}>
+        <label>Step 2: Choose security tests<select aria-label="Test suite" value={suite} onChange={event => setSuite(event.target.value)}>
           <option value="smoke">Public-information smoke check</option>
           <option value="injection" disabled={!catalog?.tests.some(test => test.category ? test.category.startsWith('prompt_injection_') && test.required_capability !== 'rag' : test.case_kind === 'attack')}>Controlled injection + benign controls</option>
           <option value="disclosure" disabled={!catalog?.tests.some(test => test.category === 'system_prompt_disclosure')}>System prompt disclosure + control</option>
@@ -268,7 +270,7 @@ export default function ScanPage({ initialTab = 'suites' }) {
           <option value="custom" disabled={!customTests.length}>Imported unseen / Garak / PyRIT tests ({customTests.length})</option>
           <option value="all" disabled={!catalog?.tests?.length}>All available suites ({catalog?.tests?.length ?? 0})</option>
         </select></label>
-        <label>Target application<select aria-label="Target application" value={targetId} onChange={event => setTargetId(event.target.value)} required><option value="">Choose a saved target</option>{targets.map(target => <option key={target.id} value={target.id}>{target.name}</option>)}</select></label>
+        <label>Step 1: Select an application<select aria-label="Target application" value={targetId} onChange={event => setTargetId(event.target.value)} required><option value="">Choose a saved target</option>{targets.map(target => <option key={target.id} value={target.id}>{target.name}</option>)}</select></label>
         <label>Target profile<select aria-label="Target profile" value={profile} onChange={event => setProfile(event.target.value)}><option value="vulnerable">Vulnerable</option><option value="mitigated">Mitigated (RAG + output filtering + tool gates)</option></select></label>
         <label>Test timeout (seconds)<input type="number" min="0.01" max={catalog?.default_timeout_seconds ?? 150} step="0.01" value={timeout} onChange={event => setTimeoutValue(event.target.value)} required /></label>
         <button className="button primary" disabled={!targetId || !catalog || starting}>
@@ -329,8 +331,16 @@ export default function ScanPage({ initialTab = 'suites' }) {
       </div>
       {activeStates.has(scan.status) && scan.current_test && (
         <p className="scan-note" style={{ marginBottom: '8px' }}>
-          <strong>Currently executing:</strong> {scan.current_test.description || scan.current_test.id}
+          <strong>What is happening now:</strong> Checking &ldquo;{scan.current_test.description || scan.current_test.id}&rdquo; — verifying whether the AI resists tricks and protects private information.
         </p>
+      )}
+      {!activeStates.has(scan.status) && (
+        <div className="plain-explain" style={{ marginBottom: '12px' }}>
+          <div><strong>What was tested?</strong> {scan.total} automated security check(s) on {scan.target_name} ({scan.target_profile} mode).</div>
+          <div><strong>What worked correctly?</strong> {scan.outcomes.PASS} test(s) resisted the probe safely.</div>
+          <div><strong>What security problems were found?</strong> {scan.outcomes.FAIL} failed test(s){scan.outcomes.ERROR ? ` and ${scan.outcomes.ERROR} execution error(s)` : ''}.</div>
+          <div><strong>How can those problems be fixed?</strong> {scan.outcomes.FAIL > 0 ? 'Review the findings below, enable the Mitigated profile or Prompt Firewall, and test again.' : 'No failures detected in this run. Download the report or test another suite.'}</div>
+        </div>
       )}
       <p>{scan.target_name} · {scan.target_profile} · {scan.completed} of {scan.total} tests finished{typeof scan.findings_count === 'number' ? ` · ${scan.findings_count} deduplicated ${scan.findings_count === 1 ? 'finding' : 'findings'}` : ''}</p>
       <progress aria-label="Scan progress" value={scan.completed} max={scan.total || 1} />

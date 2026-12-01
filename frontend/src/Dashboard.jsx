@@ -83,15 +83,18 @@ export default function Dashboard({ onOpenDemo }) {
   return <div className="dashboard-page">
     <section className="dashboard-actions" aria-label="Workspace shortcuts">
       <a className="button primary" href="#scans">Start Security Scan</a>
-      <a className="button secondary" href="#firewall">Test a Prompt</a>
+      <a className="button secondary" href="#firewall">Check a Prompt</a>
+      {onOpenDemo && <button type="button" className="button secondary" onClick={onOpenDemo}>Try Live Demo</button>}
       <a className="button secondary" href="#targets">Connect an Application</a>
       {data?.selected_scan ? (
         <a className="button secondary" href={`${API_BASE_URL}/api/scans/${data.selected_scan.id}/report?format=html`} target="_blank" rel="noreferrer">Generate Report</a>
       ) : (
         <a className="button secondary" href="#scans">Run a scan</a>
       )}
-      {onOpenDemo && <button type="button" className="button secondary" onClick={onOpenDemo}>Run Demo Mode</button>}
     </section>
+    <p className="scan-note" style={{ margin: '0 0 8px' }}>
+      <strong>Real Data Only:</strong> Overall security status and scores are computed strictly from actual saved test results (PASS / (PASS + FAIL)).
+    </p>
 
     {cc && (
       <section className="panel dashboard-overview" aria-labelledby="command-center-heading">

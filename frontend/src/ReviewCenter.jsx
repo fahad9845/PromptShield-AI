@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { API_BASE_URL } from './hooks/useHealth.js'
+import { toPlainEnglish } from './plainEnglish.jsx'
 import './review.css'
 
 async function request(path, { token, ...init } = {}) {
@@ -195,7 +196,7 @@ export default function ReviewCenter({ session, onSessionChange }) {
       <div className="section-heading">
         <div>
           <h2 id="fw-review-queue-heading">Prompt Firewall Human Review Queue</h2>
-          <p className="section-description">Prompts flagged as HUMAN REVIEW by the Prompt Firewall or Security Scans appear here for human approval or rejection.</p>
+          <p className="section-description">Review security problems that need a person&apos;s decision. Approving marks a borderline request as safe; Rejecting confirms it should stay blocked and updates the Dashboard.</p>
         </div>
         <div className="page-heading-actions">
           <button type="button" className={`button small ${fwFilter === 'Pending' ? 'primary' : 'secondary'}`} onClick={() => setFwFilter('Pending')}>Pending</button>
@@ -215,10 +216,17 @@ export default function ReviewCenter({ session, onSessionChange }) {
                   {item.state} · Risk {item.risk_score}/100
                 </span>
               </div>
-              <p style={{ margin: '6px 0', fontSize: '13px', color: '#cbd5e1' }}><strong>Original prompt:</strong> <code>{item.prompt}</code></p>
-              {item.response_text && <p style={{ margin: '6px 0', fontSize: '13px', color: '#cbd5e1' }}><strong>AI response:</strong> {item.response_text}</p>}
-              <p style={{ margin: '6px 0', fontSize: '13px', color: '#94a3b8' }}><strong>Explanation:</strong> {item.explanation}</p>
-              <p style={{ margin: '6px 0', fontSize: '12px', color: '#64748b' }}>Created: {item.created_at}{item.reviewed_at ? ` · Reviewed: ${item.reviewed_at} by ${item.reviewer}` : ''}</p>
+              <div className="plain-explain" style={{ margin: '8px 0' }}>
+                <div><strong>What happened?</strong> {toPlainEnglish(item.attack_category || item.explanation).what}</div>
+                <div><strong>Why it was flagged:</strong> {item.explanation}</div>
+                <div><strong>Recommended action:</strong> {item.risk_score >= 70 ? 'Reject unless verified safe for testing.' : 'Check the prompt below and Approve if harmless, or Reject if suspicious.'}</div>
+              </div>
+              <details style={{ margin: '6px 0' }}>
+                <summary style={{ cursor: 'pointer', fontSize: '12px', color: '#38bdf8' }}>Supporting Evidence &amp; Technical Details</summary>
+                <p style={{ margin: '6px 0', fontSize: '13px', color: '#cbd5e1' }}><strong>Original prompt:</strong> <code>{item.prompt}</code></p>
+                {item.response_text && <p style={{ margin: '6px 0', fontSize: '13px', color: '#cbd5e1' }}><strong>AI response:</strong> {item.response_text}</p>}
+                <p style={{ margin: '6px 0', fontSize: '12px', color: '#64748b' }}>Created: {item.created_at}{item.reviewed_at ? ` · Reviewed: ${item.reviewed_at} by ${item.reviewer}` : ''}</p>
+              </details>
               {item.comment && item.state !== 'Pending' && <p style={{ margin: '6px 0', fontSize: '13px', color: '#93c5fd' }}><strong>Reviewer comment:</strong> {item.comment}</p>}
               {item.state === 'Pending' && (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '10px', alignItems: 'center' }}>

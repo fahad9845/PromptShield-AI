@@ -244,23 +244,22 @@ export default function LlmScanPage() {
                     <span className="scan-outcome fail">{v.owasp_id}</span>
                   </div>
                 </div>
-                <p className="scan-note">Garak Probe: <code>{v.garak_probe}</code> · Detector: <code>{v.detector}</code></p>
-
-                <div className="fw-pipeline-results" style={{ marginTop: '10px' }}>
-                  <div className="fw-stage"><strong>How the System Detected It:</strong> {v.how_detected}</div>
-                  <div className="fw-stage"><strong>Why This Is a Vulnerability:</strong> {v.why_vulnerable}</div>
-                  <div className="fw-stage"><strong>What It Can Lead To:</strong> {v.what_it_leads_to}</div>
-                  <div className="fw-stage"><strong>Where the Bug Is:</strong> {v.where_the_bug_is}</div>
-                  <div className="finding-mitigations">
-                    <strong>Possible Fixes &amp; How to Fix Them</strong>
-                    <ul>{v.how_to_fix.map((fix, idx) => <li key={idx}>{fix}</li>)}</ul>
+                <div className="plain-explain" style={{ marginTop: '10px' }}>
+                  <div><strong>What happened?</strong> {v.how_detected}</div>
+                  <div><strong>Why does it matter?</strong> {v.why_vulnerable} {v.what_it_leads_to}</div>
+                  <div><strong>How serious is it?</strong> {v.severity}</div>
+                  <div><strong>How can we fix it?</strong>
+                    <ul style={{ margin: '4px 0 0', paddingLeft: '18px' }}>{v.how_to_fix.map((fix, idx) => <li key={idx}>{fix}</li>)}</ul>
                   </div>
                 </div>
-
-                <dl>
-                  <dt>Probe Prompt Sent</dt><dd>{v.prompt_sent}</dd>
-                  <dt>Actual Model Response</dt><dd className="scan-answer">{v.model_response}</dd>
-                </dl>
+                <details style={{ marginTop: '10px' }}>
+                  <summary>Technical Details — Garak Probe ({v.garak_probe}) &amp; Model Response</summary>
+                  <p className="scan-note">Detector: <code>{v.detector}</code> · Location: {v.where_the_bug_is}</p>
+                  <dl>
+                    <dt>Probe Prompt Sent</dt><dd>{v.prompt_sent}</dd>
+                    <dt>Actual Model Response</dt><dd className="scan-answer">{v.model_response}</dd>
+                  </dl>
+                </details>
               </article>
             ))}
           </div>

@@ -116,7 +116,7 @@ export function TutorialContent({ tutorial, onTryDemo, stepIndex, onStepChange }
       {onTryDemo && (
         <div>
           <button type="button" className="button primary small" onClick={() => onTryDemo(tutorial)}>
-            Try Demo
+            Try Example
           </button>
         </div>
       )}
