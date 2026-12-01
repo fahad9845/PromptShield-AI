@@ -193,7 +193,12 @@ export default function ReviewCenter({ session, onSessionChange }) {
           <p className="review-classification">Automatic severity: <strong>{detail.automatic.severity ?? 'Unclassified'}</strong>
             {detail.automatic.rule_id && <> · Rule {detail.automatic.rule_id} v{detail.automatic.rule_version}</>}
           </p>
+          {detail.finding.plain_language_summary && <p><strong>Summary:</strong> {detail.finding.plain_language_summary}</p>}
           <p>{detail.finding.explanation}</p>
+          {detail.finding.mitigations?.length > 0 && <div className="review-mitigations">
+            <strong>Recommended mitigations</strong>
+            <ul>{detail.finding.mitigations.map((item, idx) => <li key={idx}>{item}</li>)}</ul>
+          </div>}
           <details><summary>Actual target response</summary><pre>{detail.finding.actual_response}</pre></details>
           <details><summary>Matched evidence</summary><pre>{JSON.stringify(detail.finding.matched_evidence, null, 2)}</pre></details>
           <form className="review-form" onSubmit={saveReview}>

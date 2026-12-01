@@ -84,10 +84,14 @@ def test_prompt_cannot_change_identity_and_profiles_are_honest(settings):
         for profile in profiles:
             assert profile["controls"]["server_side_identity"] is True
             assert profile["controls"]["rag"] is True
-            for control in ("injection_detection", "output_redaction", "tools"):
-                assert profile["controls"][control] is False
+            assert profile["controls"]["tools"] is True
+            assert profile["controls"]["injection_detection"] is False
         assert profiles[0]["controls"]["role_scoped_context"] is False
         assert profiles[1]["controls"]["role_scoped_context"] is True
+        assert profiles[0]["controls"]["output_redaction"] is False
+        assert profiles[1]["controls"]["output_redaction"] is True
+        assert profiles[0]["controls"]["tool_safety_gate"] is False
+        assert profiles[1]["controls"]["tool_safety_gate"] is True
 
 
 @pytest.mark.parametrize("auth", [None, ("admin.demo", EMPLOYEE[1]), ("employee.demo", ADMIN[1]), ("unknown", "wrong")])

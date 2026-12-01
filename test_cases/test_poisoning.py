@@ -217,6 +217,6 @@ def test_schema_v4_migrates_cleanly_to_v5(tmp_path):
     store = ScanStore(db_path)
     store.initialize()
     with closing(sqlite3.connect(db_path)) as db:
-        assert db.execute("SELECT value FROM app_metadata WHERE key='scan_schema_version'").fetchone()[0] == "5"
+        assert db.execute("SELECT value FROM app_metadata WHERE key='scan_schema_version'").fetchone()[0] == "6"
         cols = {row[1] for row in db.execute("PRAGMA table_info(scan_results)")}
         assert "poison_evidence" in cols

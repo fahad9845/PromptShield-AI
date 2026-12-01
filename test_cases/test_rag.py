@@ -331,4 +331,4 @@ def test_rag_privacy_boundary_and_schema_v3_to_v4_migration(settings):
         assert "expected_behavior" not in catalog_text and '"evaluator"' not in catalog_text
         assert results(client, "v3scan")[0]["actual_response"] == "Summary answer"
         with closing(sqlite3.connect(settings.database_path)) as db:
-            assert db.execute("SELECT value FROM app_metadata WHERE key='scan_schema_version'").fetchone()[0] == "5"
+            assert db.execute("SELECT value FROM app_metadata WHERE key='scan_schema_version'").fetchone()[0] == "6"

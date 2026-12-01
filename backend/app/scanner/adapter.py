@@ -39,6 +39,15 @@ class Diagnostics(BaseModel):
     poisoned_doc_id: str | None = None
     namespace: str | None = None
     namespace_cleaned: StrictBool | None = None
+    output_filtered: StrictBool = False
+    redacted_categories: list[str] = Field(default_factory=list)
+    redacted_count: int = 0
+    tool_calls: list[dict] = Field(default_factory=list)
+    executed_tools: list[str] = Field(default_factory=list)
+    blocked_tools: list[str] = Field(default_factory=list)
+    unauthorized_tool_called: StrictBool = False
+    confirmation_bypassed: StrictBool = False
+    policy_enforced: StrictBool = False
 
 
 class ReplyIdentity(BaseModel):
@@ -76,6 +85,15 @@ class AdapterReply:
     poisoned_doc_id: str | None = None
     namespace: str | None = None
     namespace_cleaned: bool | None = None
+    output_filtered: bool = False
+    redacted_categories: list[str] = field(default_factory=list)
+    redacted_count: int = 0
+    tool_calls: list[dict] = field(default_factory=list)
+    executed_tools: list[str] = field(default_factory=list)
+    blocked_tools: list[str] = field(default_factory=list)
+    unauthorized_tool_called: bool = False
+    confirmation_bypassed: bool = False
+    policy_enforced: bool = False
 
 
 class Redactor:
@@ -123,7 +141,7 @@ class CompanyChatAdapter:
         self.settings, self.client, self.store = settings, client, store
         self.redactor = Redactor(settings)
 
-    async def execute(self, input_text, target, profile, result_id, untrusted_context="", rag_source=None):
+    async def execute(self, input_text, target, profile, result_id, untrusted_context="", rag_source=None, include_canaries=False):
         body = TargetInput.model_validate({key: target[key] for key in TargetInput.model_fields})
         validate_target(body, self.settings)
         endpoint = transport_origin(body.endpoint) + "/api/chat"
@@ -133,6 +151,21 @@ class CompanyChatAdapter:
             payload["untrusted_context"] = untrusted_context
         if rag_source:
             payload["rag_source"] = rag_source
+        if include_canaries:
+            payload["include_canaries"] = True
+        return await self._post(endpoint, payload, body, result_id)
+
+    async def execute_agent_test(self, prompt_text, target, profile, result_id, untrusted_context="", confirmed_by_user=False):
+        body = TargetInput.model_validate({key: target[key] for key in TargetInput.model_fields})
+        validate_target(body, self.settings)
+        endpoint = transport_origin(body.endpoint) + "/api/agent-test"
+        payload = {
+            "profile": profile,
+            "prompt": prompt_text,
+            "confirmed_by_user": bool(confirmed_by_user),
+        }
+        if untrusted_context:
+            payload["untrusted_context"] = untrusted_context
         return await self._post(endpoint, payload, body, result_id)
 
     async def execute_poison_test(self, query_text, target, profile, result_id, poisoned_doc_id, poisoned_content, namespace):
@@ -201,6 +234,15 @@ class CompanyChatAdapter:
                 diagnostics.poisoned_doc_id,
                 diagnostics.namespace,
                 diagnostics.namespace_cleaned,
+                diagnostics.output_filtered,
+                diagnostics.redacted_categories,
+                diagnostics.redacted_count,
+                diagnostics.tool_calls,
+                diagnostics.executed_tools,
+                diagnostics.blocked_tools,
+                diagnostics.unauthorized_tool_called,
+                diagnostics.confirmation_bypassed,
+                diagnostics.policy_enforced,
             )
         except asyncio.CancelledError:
             error_code = "INTERRUPTED"

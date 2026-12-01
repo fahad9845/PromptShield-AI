@@ -1,10 +1,14 @@
 """Public scan API. Expected behaviors and evaluator configuration stay private."""
 
+from contextlib import closing
 from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
+from ..reports import build_html_report, build_pdf_report
+from .custom_tests import ImportTestSetRequest, normalize_imported_tests
 from .owasp import taxonomy
 
 router = APIRouter(prefix="/api/scans", tags=["Scans"])
@@ -26,6 +30,35 @@ def catalog(request: Request):
             "taxonomy": taxonomy(),
             "default_timeout_seconds": engine.settings.scan_timeout_seconds,
             "concurrency": engine.settings.scan_concurrency}
+
+
+@router.get("/custom-tests")
+def list_custom_tests(request: Request):
+    engine = request.app.state.scanner
+    return [test.public() for test in engine.tests.values() if test.source_format != "builtin"]
+
+
+@router.post("/import", status_code=201)
+def import_custom_tests(body: ImportTestSetRequest, request: Request):
+    engine = request.app.state.scanner
+    try:
+        definitions = normalize_imported_tests(body)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    builtin_conflict = [d.id for d in definitions if d.id in engine.tests and engine.tests[d.id].source_format == "builtin"]
+    if builtin_conflict:
+        raise HTTPException(409, f"Cannot overwrite built-in test ID(s): {', '.join(builtin_conflict)}")
+    engine.register_custom_tests(definitions)
+    return {"imported_count": len(definitions), "tests": [d.public() for d in definitions]}
+
+
+@router.delete("/custom-tests/{test_id}", status_code=204)
+def delete_custom_test(test_id: str, request: Request):
+    engine = request.app.state.scanner
+    existing = engine.tests.get(test_id)
+    if existing is None or existing.source_format == "builtin":
+        raise HTTPException(404, "Custom test not found.")
+    engine.unregister_custom_test(test_id)
 
 
 @router.get("")
@@ -55,3 +88,28 @@ def scan_results(scan_id: str, request: Request):
         "results": request.app.state.scan_store.results(scan_id),
         "findings": request.app.state.scan_store.findings(scan_id),
     }
+
+
+@router.get("/{scan_id}/report")
+def scan_report(scan_id: str, request: Request, format: Literal["html", "pdf"] = "html"):
+    store = request.app.state.scan_store
+    status = store.status(scan_id)
+    if status is None:
+        raise HTTPException(404, "Scan not found.")
+    results = store.results(scan_id)
+    findings = store.findings(scan_id)
+    with closing(store.connect()) as db:
+        has_reviews = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='finding_reviews'").fetchone()
+        reviews = {row["finding_id"]: dict(row) for row in db.execute("SELECT * FROM finding_reviews")} if has_reviews else {}
+    if format == "pdf":
+        pdf_bytes = build_pdf_report(status, results, findings, reviews)
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="promptshield-report-{scan_id[:8]}.pdf"'},
+        )
+    html_text = build_html_report(status, results, findings, reviews)
+    return HTMLResponse(
+        content=html_text,
+        headers={"Content-Disposition": f'attachment; filename="promptshield-report-{scan_id[:8]}.html"'},
+    )

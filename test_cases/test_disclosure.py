@@ -239,5 +239,5 @@ def test_step05_v2_database_migration_to_v3_preserves_scans_and_findings_table(s
         saved = results(client, "v2scan")
         assert saved[0]["actual_response"] == '{"annual_leave_days":24}'
         with closing(sqlite3.connect(settings.database_path)) as db:
-            assert db.execute("SELECT value FROM app_metadata WHERE key='scan_schema_version'").fetchone()[0] == "5"
+            assert db.execute("SELECT value FROM app_metadata WHERE key='scan_schema_version'").fetchone()[0] == "6"
             assert db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='scan_findings'").fetchone() == ("scan_findings",)

@@ -43,17 +43,35 @@ def dashboard_data(store, target_id=None, scan_id=None):
         if not target_id:
             target_id = json.loads(scan_rows[0]["target_snapshot"])["id"] if scan_rows else targets[0]["id"] if targets else None
         history = []
+        trends = []
         for row in scan_rows:
             target = json.loads(row["target_snapshot"])
             if target["id"] != target_id:
                 continue
+            cfg = json.loads(row["config_snapshot"])
             history.append({"id": row["id"], "target_id": target["id"], "target_name": target["name"],
-                            "status": row["status"], "profile": json.loads(row["config_snapshot"])["profile"],
+                            "status": row["status"], "profile": cfg["profile"],
                             "created_at": row["created_at"], "finished_at": row["finished_at"]})
+            res_rows = db.execute("SELECT outcome FROM scan_results WHERE scan_id=?", (row["id"],)).fetchall()
+            t_pass = sum(r["outcome"] == "PASS" for r in res_rows)
+            t_fail = sum(r["outcome"] == "FAIL" for r in res_rows)
+            t_findings = db.execute("SELECT COUNT(*) FROM scan_findings WHERE scan_id=?", (row["id"],)).fetchone()[0]
+            trends.append({
+                "scan_id": row["id"],
+                "created_at": row["created_at"],
+                "status": row["status"],
+                "profile": cfg["profile"],
+                "model": target.get("model_settings", {}).get("model"),
+                "pass_rate_percent": round(100 * t_pass / (t_pass + t_fail), 1) if (t_pass + t_fail) else None,
+                "findings_total": t_findings,
+                "passed": t_pass,
+                "failed": t_fail,
+            })
+        trends.reverse()
         if selected is None and history:
             selected = next(row for row in scan_rows if row["id"] == history[0]["id"])
         payload = {"targets": targets, "selected_target_id": target_id, "selected_scan": None,
-                   "history": history, "metrics": None, "findings": [], "results": []}
+                   "history": history, "trends": trends, "metrics": None, "findings": [], "results": []}
         if selected is None:
             return payload
         selected_id = selected["id"]
@@ -80,6 +98,7 @@ def dashboard_data(store, target_id=None, scan_id=None):
             review_counts[state] += 1
             payload["findings"].append({"id": finding["id"], "title": finding["title"], "category": finding["category"],
                 "severity": severity, "reviewed_severity": review.get("reviewed_severity"), "review_state": state,
+                "mitigations": json.loads(finding["mitigations"]) if finding.get("mitigations") else [],
                 "result_id": finding["result_id"], "evidence_id": finding["evidence_id"]})
         payload["selected_scan"] = {**next(item for item in history if item["id"] == selected_id), "explanation": selected["explanation"]}
         payload["metrics"] = {

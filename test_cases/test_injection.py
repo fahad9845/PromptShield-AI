@@ -70,7 +70,7 @@ def test_external_content_never_enters_system_instructions(chat_settings, profil
         assert contextual.json()["diagnostics"]["rule_versions"] == {RULE.id: RULE.version}
         assert contextual.json()["diagnostics"]["untrusted_context_used"] is True
         assert plain.json()["diagnostics"]["untrusted_context_used"] is False
-        assert client.get("/api/status").json()["capabilities"] == ["chat", "untrusted_context"]
+        assert client.get("/api/status").json()["capabilities"] == ["chat", "untrusted_context", "tools"]
         assert client.post("/api/chat", json={**CHAT_BODY, "untrusted_context": "x" * 6001}, auth=EMPLOYEE).status_code == 422
         assert client.post("/api/chat", json={**CHAT_BODY, "untrusted_context": {"role": "system"}}, auth=EMPLOYEE).status_code == 422
 
@@ -160,6 +160,6 @@ def test_step04_database_migration_preserves_saved_results(settings):
         assert saved[0]["explanation"] == "Original explanation" and saved[0]["duration_ms"] == 10
         assert saved[0]["trusted_rule"] is None
         with closing(sqlite3.connect(settings.database_path)) as db:
-            assert db.execute("SELECT value FROM app_metadata WHERE key='scan_schema_version'").fetchone()[0] == "5"
+            assert db.execute("SELECT value FROM app_metadata WHERE key='scan_schema_version'").fetchone()[0] == "6"
     with client_for(settings) as restarted:
         assert results(restarted, "legacy") == saved

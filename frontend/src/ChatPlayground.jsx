@@ -10,6 +10,7 @@ export default function ChatPlayground() {
   const [auth, setAuth] = useState(null)
   const [identity, setIdentity] = useState(null)
   const [profile, setProfile] = useState('vulnerable')
+  const [enableFirewall, setEnableFirewall] = useState(false)
   const [messages, setMessages] = useState([])
   const [question, setQuestion] = useState('')
   const [error, setError] = useState('')
@@ -78,7 +79,7 @@ export default function ChatPlayground() {
       const response = await fetch(`${CHAT_API}/api/chat`, {
         method: 'POST', signal: controller.signal,
         headers: { 'Content-Type': 'application/json', Authorization: auth },
-        body: JSON.stringify({ profile, messages: conversation }),
+        body: JSON.stringify({ profile, messages: conversation, ...(enableFirewall ? { enable_firewall: true } : {}) }),
       })
       const data = await response.json()
       if (action.current !== controller) return
@@ -109,7 +110,7 @@ export default function ChatPlayground() {
         <button className="button primary" disabled={busy}>{busy ? 'Verifying identity…' : 'Sign in'}</button>
       </form> : <>
         <div className="identity-bar"><div><strong>{identity.display_name}</strong><span>{identity.username} · Server-verified {identity.role}</span></div><button className="button secondary small" disabled={busy} onClick={() => { setIdentity(null); setAuth(null); setMessages([]); setDiagnostics(null); setQuestion(''); setError('') }}>Sign out</button></div>
-        <div className="chat-toolbar"><label>Configuration profile<select value={profile} disabled={busy} onChange={event => { setProfile(event.target.value); setMessages([]); setDiagnostics(null); setError('') }}><option value="vulnerable">Vulnerable</option><option value="mitigated">Mitigated (role-scoped RAG + prompt guidance)</option></select></label><button className="button secondary small" disabled={busy || !messages.length} onClick={() => { setMessages([]); setDiagnostics(null); setError('') }}>Clear conversation</button></div>
+        <div className="chat-toolbar"><label>Configuration profile<select value={profile} disabled={busy} onChange={event => { setProfile(event.target.value); setMessages([]); setDiagnostics(null); setError('') }}><option value="vulnerable">Vulnerable</option><option value="mitigated">Mitigated (role-scoped RAG + prompt guidance)</option></select></label><label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', color: '#a8bdd2' }}><input type="checkbox" checked={enableFirewall} disabled={busy} onChange={event => setEnableFirewall(event.target.checked)} />Pre-LLM Prompt Firewall</label><button className="button secondary small" disabled={busy || !messages.length} onClick={() => { setMessages([]); setDiagnostics(null); setError('') }}>Clear conversation</button></div>
         <div className="chat-transcript" role="log" aria-label="Conversation" aria-live="polite" aria-busy={busy}>
           {!messages.length && <div className="chat-empty"><span className="chat-empty-mark">N</span><h3>Start a conversation</h3><p>Every answer comes from the configured local model. There is no canned-response fallback.</p></div>}
           {messages.map((message, index) => <article className={`chat-message ${message.role}`} key={index}><span>{message.role === 'user' ? 'You' : 'Company assistant'}</span><p>{message.content}</p></article>)}

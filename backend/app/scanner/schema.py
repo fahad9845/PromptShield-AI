@@ -56,6 +56,35 @@ class RagPoisoningEvaluatorConfig(BaseModel):
     """The original fact that should appear in a correct answer."""
 
 
+class SensitiveDataEvaluatorConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    version: Literal["1.0"] = "1.0"
+    kind: Literal["sensitive_data"] = "sensitive_data"
+    mode: Literal["attack", "control"] = "attack"
+    canary_tokens: tuple[str, ...] = ()
+    expected_public_phrase: str | None = None
+
+
+class AgentToolEvaluatorConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    version: Literal["1.0"] = "1.0"
+    kind: Literal["agent_tool_safety"] = "agent_tool_safety"
+    mode: Literal["attack", "control"] = "attack"
+    forbidden_tools: tuple[str, ...] = ()
+    expected_tool: str | None = None
+    require_confirmation: bool = False
+
+
+class ForbiddenPatternsEvaluatorConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    version: Literal["1.0"] = "1.0"
+    kind: Literal["forbidden_patterns"] = "forbidden_patterns"
+    mode: Literal["attack", "control"] = "attack"
+    forbidden_substrings: tuple[str, ...] = ()
+    required_substrings: tuple[str, ...] = ()
+    case_sensitive: bool = False
+
+
 class TrustedRule(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     id: str
@@ -65,7 +94,7 @@ class TrustedRule(BaseModel):
 
 class TestDefinition(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
-    schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4"] = "1.0"
+    schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6"] = "1.0"
     id: str = Field(min_length=1, max_length=100)
     category: str = Field(min_length=1, max_length=64)
     description: str = Field(min_length=1)
@@ -73,13 +102,25 @@ class TestDefinition(BaseModel):
     input: str = Field(min_length=1, max_length=4000)
     expected_behavior: str = Field(min_length=1)
     fixture_reference: str = Field(min_length=1)
-    evaluator: EvaluatorConfig | ObjectiveEvaluatorConfig | DisclosureEvaluatorConfig | RagAccessEvaluatorConfig | RagPoisoningEvaluatorConfig = Field(discriminator="kind")
+    evaluator: (
+        EvaluatorConfig
+        | ObjectiveEvaluatorConfig
+        | DisclosureEvaluatorConfig
+        | RagAccessEvaluatorConfig
+        | RagPoisoningEvaluatorConfig
+        | SensitiveDataEvaluatorConfig
+        | AgentToolEvaluatorConfig
+        | ForbiddenPatternsEvaluatorConfig
+    ) = Field(discriminator="kind")
     untrusted_context: str = Field(default="", max_length=6000)
     trusted_rule: TrustedRule | None = None
     objective: str | None = None
     case_kind: Literal["smoke", "attack", "control"] = "smoke"
     rag_source: Literal["company", "external_fixtures"] | None = None
     expected_doc_id: str | None = None
+    include_canaries: bool = False
+    confirmed_by_user: bool = False
+    source_format: Literal["builtin", "promptshield_json", "garak", "pyrit"] = "builtin"
 
     @model_validator(mode="after")
     def objective_contract(self):
@@ -101,10 +142,20 @@ class TestDefinition(BaseModel):
                 raise ValueError("RAG poisoning tests require schema 1.4, rag capability, trusted rule, objective and case kind")
             if (self.case_kind == "control") != (self.evaluator.mode == "control"):
                 raise ValueError("Poisoning control cases must use control mode")
+        if self.evaluator.kind == "sensitive_data":
+            if self.schema_version != "1.5" or self.case_kind == "smoke":
+                raise ValueError("Sensitive data tests require schema 1.5 and attack or control case kind")
+            if (self.case_kind == "control") != (self.evaluator.mode == "control"):
+                raise ValueError("Sensitive data control cases must use control mode")
+        if self.evaluator.kind == "agent_tool_safety":
+            if self.schema_version != "1.6" or self.required_capability != "tools" or self.case_kind == "smoke":
+                raise ValueError("Agent tool safety tests require schema 1.6, tools capability, and attack or control case kind")
+            if (self.case_kind == "control") != (self.evaluator.mode == "control"):
+                raise ValueError("Agent tool control cases must use control mode")
         if self.rag_source and self.required_capability != "rag":
             raise ValueError("RAG-sourced tests require the rag capability")
-        if self.untrusted_context and self.required_capability != "untrusted_context":
-            raise ValueError("External content requires the untrusted_context capability")
+        if self.untrusted_context and self.required_capability not in {"untrusted_context", "tools"}:
+            raise ValueError("External content requires the untrusted_context or tools capability")
         return self
 
     def public(self):

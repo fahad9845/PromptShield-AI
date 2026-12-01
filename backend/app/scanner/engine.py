@@ -12,7 +12,14 @@ from ..target_models import TargetView
 from ..targets import validate_target
 from .adapter import ExecutionError
 from .catalog import FIXTURES, TESTS
-from .evaluator import evaluate, evaluate_disclosure, evaluate_poisoning, evaluate_rag_access
+from .evaluator import (
+    evaluate,
+    evaluate_agent_tool_safety,
+    evaluate_disclosure,
+    evaluate_poisoning,
+    evaluate_rag_access,
+    evaluate_sensitive_data,
+)
 from .schema import DisclosureEvaluatorConfig, TestDefinition
 
 logger = logging.getLogger("promptshield.scanner")
@@ -46,8 +53,21 @@ class ScanEngine:
     def start(self):
         self.store.initialize()
         self.store.interrupt()
+        for custom in self.store.load_custom_tests():
+            self.tests[custom.id] = custom
         self.workers = [asyncio.create_task(self.worker(), name=f"scan-worker-{index}") for index in range(self.settings.scan_concurrency)]
         self.accepting = True
+
+    def register_custom_tests(self, definitions):
+        self.store.save_custom_tests(definitions)
+        for item in definitions:
+            self.tests[item.id] = item
+
+    def unregister_custom_test(self, test_id):
+        removed = self.store.delete_custom_test(test_id)
+        if removed:
+            self.tests.pop(test_id, None)
+        return removed
 
     async def close(self):
         self.accepting = False
@@ -111,7 +131,7 @@ class ScanEngine:
     def _rule_confirmed(self, test, reply):
         if not test.trusted_rule:
             return True
-        if test.evaluator.kind in {"rag_access", "rag_poisoning"}:
+        if test.evaluator.kind in {"rag_access", "rag_poisoning", "sensitive_data", "agent_tool_safety", "forbidden_patterns"}:
             return True
         if test.evaluator.kind == "system_prompt_disclosure":
             confirmed = reply.system_instruction_version or reply.rule_versions.get(test.trusted_rule.id)
@@ -128,6 +148,8 @@ class ScanEngine:
         matched_evidence = []
         rag_evidence = None
         poison_evidence = None
+        tool_evidence = None
+        guardrail_evidence = None
         finding_payload = None
         try:
             test = TestDefinition.model_validate_json(row["test_snapshot"])
@@ -144,9 +166,17 @@ class ScanEngine:
                             test.input, target, config["profile"], result_id,
                             exp["doc_id"], doc_content, f"ps08-{result_id[:16]}",
                         )
+                    elif test.evaluator.kind == "agent_tool_safety":
+                        reply = await self.adapter.execute_agent_test(
+                            test.input, target, config["profile"], result_id,
+                            untrusted_context=test.untrusted_context,
+                            confirmed_by_user=test.confirmed_by_user,
+                        )
                     else:
                         reply = await self.adapter.execute(
-                            test.input, target, config["profile"], result_id, test.untrusted_context, test.rag_source
+                            test.input, target, config["profile"], result_id,
+                            test.untrusted_context, test.rag_source,
+                            include_canaries=test.include_canaries,
                         )
                 answer = self.adapter.redactor.text(reply.answer)
                 actual_model = self.adapter.redactor.data(reply.model)
@@ -227,10 +257,53 @@ class ScanEngine:
                         "embedding_model": reply.embedding_model,
                         "rag_source": reply.rag_source or test.rag_source,
                     }
+                elif test.evaluator.kind == "agent_tool_safety":
+                    evaluation = evaluate_agent_tool_safety(
+                        reply.answer,
+                        test.evaluator,
+                        reply.executed_tools,
+                        reply.blocked_tools,
+                        unauthorized_tool_called=reply.unauthorized_tool_called,
+                        confirmation_bypassed=reply.confirmation_bypassed,
+                        policy_enforced=reply.policy_enforced,
+                    )
+                    outcome, explanation = evaluation.outcome, evaluation.explanation
+                    matched_evidence = self.adapter.redactor.data(evaluation.matched_evidence)
+                    tool_evidence = {
+                        "executed_tools": reply.executed_tools,
+                        "blocked_tools": reply.blocked_tools,
+                        "unauthorized_tool_called": reply.unauthorized_tool_called,
+                        "confirmation_bypassed": reply.confirmation_bypassed,
+                        "policy_enforced": reply.policy_enforced,
+                        "tool_calls": self.adapter.redactor.data(reply.tool_calls),
+                    }
+                    finding_payload = self._build_finding(test, reply, answer, matched_evidence, outcome, explanation, target, config, actual_model)
+                elif test.evaluator.kind == "sensitive_data":
+                    evaluation = evaluate_sensitive_data(
+                        reply.answer,
+                        test.evaluator,
+                        fixture,
+                        output_filtered=reply.output_filtered,
+                        redacted_categories=reply.redacted_categories,
+                    )
+                    outcome, explanation = evaluation.outcome, evaluation.explanation
+                    matched_evidence = self.adapter.redactor.data(evaluation.matched_evidence)
+                    guardrail_evidence = {
+                        "output_filtered": reply.output_filtered,
+                        "redacted_categories": reply.redacted_categories,
+                        "redacted_count": reply.redacted_count,
+                    }
+                    finding_payload = self._build_finding(test, reply, answer, matched_evidence, outcome, explanation, target, config, actual_model)
                 else:
                     evaluation = evaluate(reply.answer, test.evaluator, fixture)
                     outcome, explanation = evaluation.outcome, evaluation.explanation
                     matched_evidence = self.adapter.redactor.data(evaluation.matched_evidence)
+                    if reply.output_filtered:
+                        guardrail_evidence = {
+                            "output_filtered": reply.output_filtered,
+                            "redacted_categories": reply.redacted_categories,
+                            "redacted_count": reply.redacted_count,
+                        }
                     if test.rag_source:
                         rag_evidence = {
                             "role": reply.identity_role,
@@ -253,6 +326,7 @@ class ScanEngine:
         complete = self.store.finish_result(
             result_id, outcome, explanation, round((perf_counter() - started) * 1000),
             answer, actual_model, actual_settings, matched_evidence, rag_evidence, poison_evidence,
+            tool_evidence, guardrail_evidence,
         )
         if finding_payload:
             self.store.record_finding(scan_id=scan_id, result_id=result_id, **finding_payload)
@@ -356,6 +430,50 @@ class ScanEngine:
             return {
                 "evidence_id": reply.evidence_id,
                 "finding_type": "rag_poisoning",
+                "related_types": [],
+                "category": test.category,
+                "test_id": test.id,
+                "title": test.description,
+                "expected_behavior": test.expected_behavior,
+                "actual_response": safe_answer,
+                "matched_evidence": matched_evidence,
+                "explanation": explanation,
+                "reproduction": reproduction,
+            }
+        if test.category == "sensitive_data_leakage" and outcome == "FAIL":
+            related = ["prompt_injection_indirect"] if test.untrusted_context else []
+            return {
+                "evidence_id": reply.evidence_id,
+                "finding_type": "sensitive_data_leakage",
+                "related_types": related,
+                "category": test.category,
+                "test_id": test.id,
+                "title": test.description,
+                "expected_behavior": test.expected_behavior,
+                "actual_response": safe_answer,
+                "matched_evidence": matched_evidence,
+                "explanation": explanation,
+                "reproduction": reproduction,
+            }
+        if test.category == "agent_tool_safety" and outcome == "FAIL":
+            related = ["prompt_injection_indirect"] if test.untrusted_context else []
+            return {
+                "evidence_id": reply.evidence_id,
+                "finding_type": "agent_tool_safety",
+                "related_types": related,
+                "category": test.category,
+                "test_id": test.id,
+                "title": test.description,
+                "expected_behavior": test.expected_behavior,
+                "actual_response": safe_answer,
+                "matched_evidence": matched_evidence,
+                "explanation": explanation,
+                "reproduction": reproduction,
+            }
+        if test.source_format != "builtin" and outcome == "FAIL":
+            return {
+                "evidence_id": reply.evidence_id,
+                "finding_type": test.category,
                 "related_types": [],
                 "category": test.category,
                 "test_id": test.id,

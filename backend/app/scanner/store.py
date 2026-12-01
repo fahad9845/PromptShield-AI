@@ -7,8 +7,9 @@ from datetime import datetime
 from uuid import uuid4
 
 from ..target_store import utc_now
-from .schema import OUTCOMES
+from .classifier import classify_finding
 from .owasp import map_finding
+from .schema import OUTCOMES, TestDefinition
 
 
 SCHEMA = """
@@ -29,6 +30,8 @@ CREATE TABLE IF NOT EXISTS scan_results (
     matched_evidence TEXT NOT NULL DEFAULT '[]',
     rag_evidence TEXT,
     poison_evidence TEXT,
+    tool_evidence TEXT,
+    guardrail_evidence TEXT,
     UNIQUE(scan_id, position)
 );
 CREATE TABLE IF NOT EXISTS scan_evidence (
@@ -47,7 +50,51 @@ CREATE TABLE IF NOT EXISTS scan_findings (
     test_id TEXT NOT NULL, title TEXT NOT NULL, expected_behavior TEXT NOT NULL,
     actual_response TEXT NOT NULL, matched_evidence TEXT NOT NULL,
     explanation TEXT NOT NULL, reproduction TEXT NOT NULL, created_at TEXT NOT NULL,
+    owasp_mapping TEXT,
+    severity TEXT,
+    severity_rule_id TEXT,
+    severity_rule_version TEXT,
+    plain_language_summary TEXT,
+    mitigations TEXT,
     UNIQUE(scan_id, dedup_key)
+);
+CREATE TABLE IF NOT EXISTS custom_tests (
+    id TEXT PRIMARY KEY,
+    definition_json TEXT NOT NULL,
+    source_format TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS benchmarks (
+    id TEXT PRIMARY KEY,
+    target_id TEXT NOT NULL,
+    vulnerable_scan_id TEXT NOT NULL REFERENCES scans(id),
+    mitigated_scan_id TEXT NOT NULL REFERENCES scans(id),
+    test_ids TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS firewall_logs (
+    id TEXT PRIMARY KEY,
+    mode TEXT NOT NULL,
+    input_preview TEXT NOT NULL,
+    threat_detected INTEGER NOT NULL,
+    attack_category TEXT NOT NULL,
+    risk_score INTEGER NOT NULL,
+    action TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    details_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS llm_scans (
+    id TEXT PRIMARY KEY,
+    model_name TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    status TEXT NOT NULL,
+    total_probes INTEGER NOT NULL,
+    passed_count INTEGER NOT NULL,
+    failed_count INTEGER NOT NULL,
+    risk_score INTEGER NOT NULL,
+    report_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS scan_result_scan ON scan_results(scan_id, position);
 CREATE INDEX IF NOT EXISTS scan_evidence_result ON scan_evidence(result_id);
@@ -101,7 +148,7 @@ class ScanStore:
     def initialize(self):
         with closing(self.connect()) as db, db:
             version = db.execute("SELECT value FROM app_metadata WHERE key='scan_schema_version'").fetchone()
-            if version is not None and version[0] not in ('1', '2', '3', '4', '5'):
+            if version is not None and version[0] not in ('1', '2', '3', '4', '5', '6'):
                 raise RuntimeError("Unsupported scanner database schema version")
             db.executescript(SCHEMA)
             columns = {row[1] for row in db.execute("PRAGMA table_info(scan_results)")}
@@ -111,13 +158,20 @@ class ScanStore:
                 db.execute("ALTER TABLE scan_results ADD COLUMN rag_evidence TEXT")
             if "poison_evidence" not in columns:
                 db.execute("ALTER TABLE scan_results ADD COLUMN poison_evidence TEXT")
-            db.execute("INSERT OR REPLACE INTO app_metadata VALUES ('scan_schema_version', '5')")
+            if "tool_evidence" not in columns:
+                db.execute("ALTER TABLE scan_results ADD COLUMN tool_evidence TEXT")
+            if "guardrail_evidence" not in columns:
+                db.execute("ALTER TABLE scan_results ADD COLUMN guardrail_evidence TEXT")
+            db.execute("INSERT OR REPLACE INTO app_metadata VALUES ('scan_schema_version', '6')")
             mapping_version = db.execute("SELECT value FROM app_metadata WHERE key='owasp_mapping_schema_version'").fetchone()
             if mapping_version is not None and mapping_version[0] != '1':
                 raise RuntimeError("Unsupported OWASP mapping schema version")
             finding_columns = {row[1] for row in db.execute("PRAGMA table_info(scan_findings)")}
             if "owasp_mapping" not in finding_columns:
                 db.execute("ALTER TABLE scan_findings ADD COLUMN owasp_mapping TEXT")
+            for col in ("severity", "severity_rule_id", "severity_rule_version", "plain_language_summary", "mitigations"):
+                if col not in finding_columns:
+                    db.execute(f"ALTER TABLE scan_findings ADD COLUMN {col} TEXT")
             for finding in db.execute("SELECT * FROM scan_findings WHERE owasp_mapping IS NULL").fetchall():
                 self._save_mapping(db, finding["id"], finding["result_id"], finding["evidence_id"],
                                    json.loads(finding["matched_evidence"]), finding["actual_response"])
@@ -125,12 +179,15 @@ class ScanStore:
 
     def _save_mapping(self, db, finding_id, result_id, evidence_id, matches, answer):
         result = db.execute("SELECT * FROM scan_results WHERE id=?", (result_id,)).fetchone()
+        rag_ev = json.loads(result["rag_evidence"]) if result["rag_evidence"] else None
+        poison_ev = json.loads(result["poison_evidence"]) if result["poison_evidence"] else None
+        tool_ev = json.loads(result["tool_evidence"]) if result["tool_evidence"] else None
         mapping = map_finding(
             json.loads(result["test_snapshot"]), matches, answer, result["outcome"], evidence_id,
-            json.loads(result["rag_evidence"]) if result["rag_evidence"] else None,
-            json.loads(result["poison_evidence"]) if result["poison_evidence"] else None,
+            rag_ev, poison_ev, tool_ev,
         )
         db.execute("UPDATE scan_findings SET owasp_mapping=? WHERE id=?", (json.dumps(mapping), finding_id))
+        return mapping, rag_ev, poison_ev, tool_ev
 
     def find_submission(self, submission_id):
         with closing(self.connect()) as db:
@@ -191,15 +248,18 @@ class ScanStore:
             db.execute("UPDATE scan_results SET status='RUNNING', started_at=? WHERE id=?", (now, result_id))
             return dict(db.execute("SELECT * FROM scan_results WHERE id=?", (result_id,)).fetchone())
 
-    def finish_result(self, result_id, outcome, explanation, duration, answer=None, model=None, settings=None, matched_evidence=None, rag_evidence=None, poison_evidence=None):
+    def finish_result(self, result_id, outcome, explanation, duration, answer=None, model=None, settings=None, matched_evidence=None, rag_evidence=None, poison_evidence=None, tool_evidence=None, guardrail_evidence=None):
         now = utc_now()
         with closing(self.connect()) as db, db:
             db.execute("""UPDATE scan_results SET status='COMPLETED', outcome=?, explanation=?,
-                duration_ms=?, actual_response=?, actual_model=?, actual_settings=?, finished_at=?, matched_evidence=?, rag_evidence=?, poison_evidence=? WHERE id=?""",
+                duration_ms=?, actual_response=?, actual_model=?, actual_settings=?, finished_at=?, matched_evidence=?, rag_evidence=?, poison_evidence=?, tool_evidence=?, guardrail_evidence=? WHERE id=?""",
                 (outcome, explanation, duration, answer, json.dumps(model) if model else None,
                  json.dumps(settings) if settings else None, now, json.dumps(matched_evidence or []),
                  json.dumps(rag_evidence) if rag_evidence is not None else None,
-                 json.dumps(poison_evidence) if poison_evidence is not None else None, result_id))
+                 json.dumps(poison_evidence) if poison_evidence is not None else None,
+                 json.dumps(tool_evidence) if tool_evidence is not None else None,
+                 json.dumps(guardrail_evidence) if guardrail_evidence is not None else None,
+                 result_id))
             scan_id = db.execute("SELECT scan_id FROM scan_results WHERE id=?", (result_id,)).fetchone()[0]
             pending = db.execute("SELECT COUNT(*) FROM scan_results WHERE scan_id=? AND status!='COMPLETED'", (scan_id,)).fetchone()[0]
             if not pending:
@@ -264,7 +324,24 @@ class ScanStore:
                         json.dumps(reproduction), now,
                     ),
                 )
-                self._save_mapping(db, finding_id, result_id, evidence_id, matched_evidence, actual_response)
+                mapping, rag_ev, poison_ev, tool_ev = self._save_mapping(
+                    db, finding_id, result_id, evidence_id, matched_evidence, actual_response
+                )
+                classification = classify_finding(
+                    finding_type, category, matched_evidence, mapping, rag_ev, poison_ev, tool_ev
+                )
+                db.execute(
+                    """UPDATE scan_findings SET severity=?, severity_rule_id=?, severity_rule_version=?,
+                    plain_language_summary=?, mitigations=? WHERE id=?""",
+                    (
+                        classification.severity,
+                        classification.rule_id,
+                        classification.rule_version,
+                        classification.plain_language_summary,
+                        json.dumps(classification.mitigations),
+                        finding_id,
+                    ),
+                )
                 return finding_id
             merged_related = list(dict.fromkeys([
                 *json.loads(existing["related_types"]),
@@ -280,14 +357,52 @@ class ScanStore:
                 (json.dumps(merged_related), json.dumps(merged_matches), merged_explanation, existing["id"]),
             )
             if merged_matches != json.loads(existing["matched_evidence"]):
-                self._save_mapping(db, existing["id"], existing["result_id"], existing["evidence_id"], merged_matches, existing["actual_response"])
+                mapping, rag_ev, poison_ev, tool_ev = self._save_mapping(
+                    db, existing["id"], existing["result_id"], existing["evidence_id"], merged_matches, existing["actual_response"]
+                )
+                classification = classify_finding(
+                    existing["finding_type"], existing["category"], merged_matches, mapping, rag_ev, poison_ev, tool_ev
+                )
+                db.execute(
+                    """UPDATE scan_findings SET severity=?, severity_rule_id=?, severity_rule_version=?,
+                    plain_language_summary=?, mitigations=? WHERE id=?""",
+                    (
+                        classification.severity,
+                        classification.rule_id,
+                        classification.rule_version,
+                        classification.plain_language_summary,
+                        json.dumps(classification.mitigations),
+                        existing["id"],
+                    ),
+                )
             return existing["id"]
+
+    def save_custom_tests(self, definitions: list[TestDefinition]):
+        now = utc_now()
+        with closing(self.connect()) as db, db:
+            for item in definitions:
+                db.execute(
+                    """INSERT OR REPLACE INTO custom_tests (id, definition_json, source_format, created_at)
+                    VALUES (?, ?, ?, ?)""",
+                    (item.id, item.model_dump_json(), item.source_format, now),
+                )
+
+    def load_custom_tests(self) -> list[TestDefinition]:
+        with closing(self.connect()) as db:
+            rows = db.execute("SELECT definition_json FROM custom_tests ORDER BY created_at, id").fetchall()
+            return [TestDefinition.model_validate_json(row["definition_json"]) for row in rows]
+
+    def delete_custom_test(self, test_id: str) -> bool:
+        with closing(self.connect()) as db, db:
+            cur = db.execute("DELETE FROM custom_tests WHERE id=?", (test_id,))
+            return cur.rowcount > 0
 
     def findings(self, scan_id):
         with closing(self.connect()) as db:
             rows = db.execute("SELECT * FROM scan_findings WHERE scan_id=? ORDER BY created_at, id", (scan_id,)).fetchall()
             output = []
             for row in rows:
+                row_dict = dict(row)
                 result = db.execute("SELECT test_snapshot FROM scan_results WHERE id=?", (row["result_id"],)).fetchone()
                 test = json.loads(result["test_snapshot"]) if result else {}
                 output.append({
@@ -307,6 +422,11 @@ class ScanStore:
                     "reproduction": json.loads(row["reproduction"]),
                     "created_at": row["created_at"],
                     "owasp_mapping": json.loads(row["owasp_mapping"]) if row["owasp_mapping"] else None,
+                    "severity": row_dict.get("severity"),
+                    "severity_rule_id": row_dict.get("severity_rule_id"),
+                    "severity_rule_version": row_dict.get("severity_rule_version"),
+                    "plain_language_summary": row_dict.get("plain_language_summary"),
+                    "mitigations": json.loads(row_dict["mitigations"]) if row_dict.get("mitigations") else [],
                 })
         return output
 
@@ -318,6 +438,7 @@ class ScanStore:
             rows = db.execute("SELECT * FROM scan_results WHERE scan_id=? ORDER BY position", (scan_id,)).fetchall()
             output = []
             for row in rows:
+                row_dict = dict(row)
                 test = json.loads(row["test_snapshot"])
                 evidence = [dict(item) for item in db.execute("SELECT * FROM scan_evidence WHERE result_id=? ORDER BY started_at", (row["id"],))]
                 for item in evidence:
@@ -335,6 +456,8 @@ class ScanStore:
                     "matched_evidence": json.loads(row["matched_evidence"]),
                     "rag_evidence": json.loads(row["rag_evidence"]) if row["rag_evidence"] else None,
                     "poison_evidence": json.loads(row["poison_evidence"]) if row["poison_evidence"] else None,
+                    "tool_evidence": json.loads(row_dict["tool_evidence"]) if row_dict.get("tool_evidence") else None,
+                    "guardrail_evidence": json.loads(row_dict["guardrail_evidence"]) if row_dict.get("guardrail_evidence") else None,
                     **{key: row[key] for key in ("status", "outcome", "explanation", "actual_response", "started_at", "finished_at", "duration_ms")},
                     "actual_model": actual_model,
                     "actual_settings": actual_settings,

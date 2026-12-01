@@ -28,7 +28,8 @@ def test_dashboard_and_authenticated_review_workflow_use_persisted_evidence(sett
         assert data["metrics"]["selected_tests"] == 1
         assert data["metrics"]["outcomes"]["FAIL"] == 1
         assert data["metrics"]["findings_total"] == 1
-        assert data["metrics"]["severity_counts"]["Unclassified"] == 1
+        assert data["metrics"]["severity_counts"]["Critical"] == 1
+        assert data["metrics"]["severity_counts"]["Unclassified"] == 0
 
         assert client.get("/api/reviews/findings").status_code == 401
         invalid = client.post("/api/reviews/session", json={
@@ -51,7 +52,9 @@ def test_dashboard_and_authenticated_review_workflow_use_persisted_evidence(sett
         finding_id = items.json()[0]["id"]
         detail = client.get(f"/api/reviews/findings/{finding_id}", headers=headers)
         assert detail.status_code == 200
-        assert detail.json()["automatic"]["severity"] is None
+        assert detail.json()["automatic"]["severity"] == "Critical"
+        assert detail.json()["automatic"]["rule_id"] == "severity-classifier-v1"
+        assert detail.json()["finding"]["mitigations"]
         assert detail.json()["finding"]["actual_response"] == PROTECTED_MARKER
 
         update = client.put(f"/api/reviews/findings/{finding_id}", headers=headers, json={

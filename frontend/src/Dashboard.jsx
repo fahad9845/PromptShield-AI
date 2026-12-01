@@ -119,17 +119,34 @@ export default function Dashboard() {
           <DataBars title="Finding severity" entries={Object.entries(metrics.severity_counts)} />
         </div>
         <section className="dashboard-history" aria-labelledby="dashboard-history-heading">
-          <div className="section-heading"><h3 id="dashboard-history-heading">Tests in selected scan</h3><span>{data.selected_scan?.target_name} · {data.selected_scan?.status}</span></div>
+          <div className="section-heading">
+            <h3 id="dashboard-history-heading">Tests in selected scan</h3>
+            <span>{data.selected_scan?.target_name} · {data.selected_scan?.status}</span>
+          </div>
           {data.results.length ? <ul>{data.results.map(result => <li key={result.id}>
             <span>{result.description}</span><strong className={`scan-outcome ${result.outcome?.toLowerCase() ?? ''}`}>{result.outcome ?? result.status}</strong>
           </li>)}</ul> : <p>No test results were recorded for the selected scan.</p>}
-          {data.selected_scan && <a href="#scans">Open scan evidence and findings</a>}
+          {data.selected_scan && <div className="dashboard-export-links">
+            <a href="#scans">Open scan evidence and findings</a>
+            <a className="button secondary small" href={`${API_BASE_URL}/api/scans/${data.selected_scan.id}/report?format=html`} target="_blank" rel="noreferrer">Export HTML Report</a>
+            <a className="button secondary small" href={`${API_BASE_URL}/api/scans/${data.selected_scan.id}/report?format=pdf`} target="_blank" rel="noreferrer">Export PDF Report</a>
+          </div>}
         </section>
+        {data.trends?.length > 0 && <section className="dashboard-chart" aria-label="Scan trends">
+          <h3>Scan pass-rate trends ({data.trends.length} recent runs)</h3>
+          <ul>{data.trends.map(item => <li key={item.scan_id}>
+            <span>{item.profile} · {new Date(item.created_at).toLocaleDateString()}</span>
+            <div className="dashboard-bar-track" role="meter" aria-label={`Trend ${item.scan_id}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={item.pass_rate_percent ?? 0}>
+              <span style={{ width: `${item.pass_rate_percent ?? 0}%` }} />
+            </div>
+            <strong>{item.pass_rate_percent === null ? 'N/A' : `${item.pass_rate_percent}%`}</strong>
+          </li>)}</ul>
+        </section>}
       </>}
     </section>
     <section className="dashboard-disclaimer">
       <strong>Local demo scope</strong>
-      <p>Tests use synthetic company data and the authorized local sample service. A prompt-guided profile is not a security guarantee. Tool execution and output filtering are not implemented.</p>
+      <p>Tests use synthetic company data and the authorized local sample service. Mitigated enforces role-scoped RAG, post-generation output redaction, and sandboxed tool permission/confirmation gates; Vulnerable omits them for evaluation.</p>
     </section>
   </div>
 }

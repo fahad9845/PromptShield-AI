@@ -5,6 +5,9 @@ import TargetApplications from './TargetApplications.jsx'
 import ScanPage from './ScanPage.jsx'
 import Dashboard from './Dashboard.jsx'
 import ReviewCenter from './ReviewCenter.jsx'
+import FirewallPage from './FirewallPage.jsx'
+import RagTestPage from './RagTestPage.jsx'
+import LlmScanPage from './LlmScanPage.jsx'
 
 function Icon({ name, className = '', ...props }) {
   const paths = {
@@ -49,7 +52,7 @@ export function ConnectionPanel({ health }) {
   )
 }
 
-function readPage() { return ({ '#status': 'status', '#chat': 'chat', '#targets': 'targets', '#scans': 'scans', '#reviews': 'reviews' })[window.location.hash] ?? 'dashboard' }
+function readPage() { return ({ '#status': 'status', '#chat': 'chat', '#targets': 'targets', '#scans': 'scans', '#llm-scan': 'llm-scan', '#benchmarks': 'benchmarks', '#firewall': 'firewall', '#rag-test': 'rag-test', '#reviews': 'reviews' })[window.location.hash] ?? 'dashboard' }
 
 export default function App() {
   const health = useHealth()
@@ -61,12 +64,16 @@ export default function App() {
     window.addEventListener('hashchange', updatePage)
     return () => window.removeEventListener('hashchange', updatePage)
   }, [])
-  const pageTitle = ({ dashboard: 'Dashboard', chat: 'Chat playground', targets: 'Target Applications', scans: 'Scans', reviews: 'Human Review Center', status: 'System status' })[page]
+  const pageTitle = ({ dashboard: 'Dashboard', chat: 'Chat playground', targets: 'Target Applications', scans: 'Scans & Benchmarks', 'llm-scan': 'LLM scan', benchmarks: 'Scans & Benchmarks', firewall: 'Prompt Firewall', 'rag-test': 'RAG Test', reviews: 'Human Review Center', status: 'System status' })[page]
   const pageDescription = ({
-    dashboard: 'A live view of persisted scan activity, findings, and your local AI security workspace.',
+    dashboard: 'A live view of persisted scan activity, findings, trends, and your local AI security workspace.',
     chat: 'Explore actual local model responses with verified demo identities.',
     targets: 'Configure and verify approved local sample applications.',
-    scans: 'Run controlled tests and inspect persisted target responses and evidence.',
+    scans: 'Run controlled tests, import unseen safe test sets, compare models/profiles in Benchmarks, and export HTML/PDF reports.',
+    'llm-scan': 'Connect or upload any LLM model, run NVIDIA Garak-aligned vulnerability probes, and inspect root-cause diagnostics and fixes.',
+    benchmarks: 'Run controlled tests, import unseen safe test sets, compare models/profiles in Benchmarks, and export HTML/PDF reports.',
+    firewall: 'Detect and block prompt injections, jailbreaks, system extraction, and role manipulation in real time.',
+    'rag-test': 'Demonstrate prompt injection, poisoned RAG retrieval, 5-stage RAG firewall filtering, and secret leakage side-by-side.',
     reviews: 'Inspect scan evidence and record an authenticated, auditable human decision.',
     status: 'Check the foundation API and its persisted SQLite database.',
   })[page]
@@ -83,7 +90,10 @@ export default function App() {
           <a className={`nav-link ${page === 'status' ? 'active' : ''}`} href="#status" aria-current={page === 'status' ? 'page' : undefined}><Icon name="pulse" />System status</a>
           <a className={`nav-link ${page === 'chat' ? 'active' : ''}`} href="#chat" aria-current={page === 'chat' ? 'page' : undefined}><Icon name="terminal" />Chat playground</a>
           <a className={`nav-link ${page === 'targets' ? 'active' : ''}`} href="#targets" aria-current={page === 'targets' ? 'page' : undefined}><Icon name="layers" />Target Applications</a>
-          <a className={`nav-link ${page === 'scans' ? 'active' : ''}`} href="#scans" aria-current={page === 'scans' ? 'page' : undefined}><Icon name="shield" />Scans</a>
+          <a className={`nav-link ${page === 'scans' || page === 'benchmarks' ? 'active' : ''}`} href="#scans" aria-current={page === 'scans' || page === 'benchmarks' ? 'page' : undefined}><Icon name="shield" />Scans &amp; Benchmarks</a>
+          <a className={`nav-link ${page === 'llm-scan' ? 'active' : ''}`} href="#llm-scan" aria-current={page === 'llm-scan' ? 'page' : undefined}><Icon name="terminal" />LLM scan</a>
+          <a className={`nav-link ${page === 'firewall' ? 'active' : ''}`} href="#firewall" aria-current={page === 'firewall' ? 'page' : undefined}><Icon name="pulse" />Prompt Firewall</a>
+          <a className={`nav-link ${page === 'rag-test' ? 'active' : ''}`} href="#rag-test" aria-current={page === 'rag-test' ? 'page' : undefined}><Icon name="database" />RAG Test</a>
           <a className={`nav-link ${page === 'reviews' ? 'active' : ''}`} href="#reviews" aria-current={page === 'reviews' ? 'page' : undefined}><Icon name="info" />Human review</a>
         </nav>
         <div className="sidebar-bottom"><div className="foundation-note"><Icon name="layers" /><strong>Local security evaluation</strong><p>Controlled tests use synthetic data and an authorized local target.</p><span className="step-tag">LOCAL DEMO</span></div><div className="sidebar-version"><span>PromptShield AI</span><span>v0.1.0</span></div></div>
@@ -94,8 +104,11 @@ export default function App() {
         <main id="main-content" tabIndex="-1">
           <div className="page-heading"><div><p className="eyebrow">YOUR AI SECURITY WORKSPACE</p><h1>{pageTitle}</h1><p className="page-description">{pageDescription}</p></div><span className="workspace-label"><Icon name="terminal" />Local workspace</span></div>
 
-          {page === 'scans' ? <ScanPage />
-            : page === 'targets' ? <TargetApplications />
+          {page === 'scans' || page === 'benchmarks' ? <ScanPage initialTab={page === 'benchmarks' ? 'benchmarks' : 'suites'} />
+            : page === 'llm-scan' ? <LlmScanPage />
+              : page === 'firewall' ? <FirewallPage />
+              : page === 'rag-test' ? <RagTestPage />
+              : page === 'targets' ? <TargetApplications />
               : page === 'chat' ? <ChatPlayground />
                 : page === 'reviews' ? <ReviewCenter session={reviewSession} onSessionChange={setReviewSession} />
                   : page === 'dashboard' ? <><Dashboard /><ConnectionPanel health={health} /></>

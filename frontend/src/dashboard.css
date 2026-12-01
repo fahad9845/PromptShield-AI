@@ -30,6 +30,8 @@
 .dashboard-history li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 2px; border-bottom: 1px solid #26384e; color: #c4d2e3; font-size: 13px; }
 .dashboard-history li > span { min-width: 0; overflow-wrap: anywhere; }
 .dashboard-history > a { color: #7edce9; text-decoration: underline; width: fit-content; }
+.dashboard-export-links { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.dashboard-export-links > a:first-child { color: #7edce9; text-decoration: underline; margin-right: auto; }
 .dashboard-disclaimer { padding: 15px 18px; border: 1px solid #26384e; border-radius: 8px; background: #0d1828; }
 .dashboard-disclaimer strong { font-size: 13px; color: #c5d5e7; }
 .dashboard-disclaimer p { color: #91a5bd; font-size: 12px; line-height: 1.7; margin: 6px 0 0; }

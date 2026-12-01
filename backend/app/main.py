@@ -25,6 +25,10 @@ from .scanner.store import ScanStore
 from .review_store import ReviewStore
 from .reviews import router as review_router
 from .dashboard import router as dashboard_router
+from .benchmarks import router as benchmark_router
+from .firewall_api import router as firewall_router
+from .rag_test import router as rag_test_router
+from .llm_scan import router as llm_scan_router
 
 logger = logging.getLogger("promptshield")
 
@@ -103,7 +107,7 @@ def create_app(settings: Settings | None = None, target_transport=None) -> FastA
         CORSMiddleware,
         allow_origins=config.cors_origins,
         allow_credentials=False,
-        allow_methods=["GET", "POST", "PUT"],
+        allow_methods=["GET", "POST", "PUT", "DELETE"],
         allow_headers=["Accept", "Content-Type", "Authorization"],
         expose_headers=["X-Request-ID"],
     )
@@ -119,6 +123,10 @@ def create_app(settings: Settings | None = None, target_transport=None) -> FastA
     app.include_router(scan_router)
     app.include_router(review_router)
     app.include_router(dashboard_router)
+    app.include_router(benchmark_router)
+    app.include_router(firewall_router)
+    app.include_router(rag_test_router)
+    app.include_router(llm_scan_router)
 
     @app.get("/api/health", tags=["Health"])
     def health():
